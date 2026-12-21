@@ -48,7 +48,9 @@ def alembic_config(settings: Settings) -> Config:
     """Return an Alembic configuration pointing at the bundled migrations."""
     config = Config()
     config.set_main_option("script_location", "folianto:migrations")
-    config.set_main_option("sqlalchemy.url", settings.database_url)
+    # Alembic keeps its options in a ConfigParser, which reads "%" as interpolation syntax; a
+    # URL-encoded password ("%2B", "%2F", ...) needs it doubled. get_main_option undoes this.
+    config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
     return config
 
 

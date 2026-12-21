@@ -37,6 +37,14 @@ def test_alembic_config_uses_bundled_migrations() -> None:
     assert config.get_main_option("sqlalchemy.url") == "postgresql+psycopg://h/db"
 
 
+def test_alembic_config_keeps_percent_encoded_passwords() -> None:
+    # A URL-encoded password ("p+s/w=rd") contains "%", which configparser would read as
+    # interpolation syntax.
+    url = "postgresql+psycopg://folianto:p%2Bs%2Fw%3Drd@db/folianto"
+    config = cli.alembic_config(Settings(database_url=url))
+    assert config.get_main_option("sqlalchemy.url") == url
+
+
 def test_serve_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
     run = MagicMock()
     monkeypatch.setattr("uvicorn.run", run)
