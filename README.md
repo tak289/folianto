@@ -110,7 +110,7 @@ Settings are environment variables, or lines in `.env` in the working directory 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FOLIANTO_DATABASE_URL` | local `folianto` database | PostgreSQL connection URL |
+| `FOLIANTO_DATABASE_URL` | local `folianto` database | PostgreSQL connection URL; URL-encode special characters in the password (`+` as `%2B`, `/` as `%2F`, `=` as `%3D`) |
 | `FOLIANTO_HOST`, `FOLIANTO_PORT` | `127.0.0.1`, `8000` | address of the web server |
 | `FOLIANTO_TLS_CERT`, `FOLIANTO_TLS_KEY` | – | serve HTTPS directly with your certificate |
 | `FOLIANTO_TLS_SELF_SIGNED` | `false` | serve HTTPS with a self-signed certificate that Folianto creates and renews (names: `FOLIANTO_TLS_HOSTNAMES`) |
