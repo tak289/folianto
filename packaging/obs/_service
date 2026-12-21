@@ -26,7 +26,9 @@
     <param name="extract">packaging/obs/debian.rules</param>
   </service>
   <service name="set_version">
-    <param name="basename">folianto</param>
+    <!-- On OBS, the files of earlier services carry a "_service:<name>:" prefix, which the
+         automatic detection does not look for; read the version from obs_scm's metadata. -->
+    <param name="fromfile">_service:obs_scm:folianto.obsinfo</param>
   </service>
   <service name="download_files"/>
 </services>
