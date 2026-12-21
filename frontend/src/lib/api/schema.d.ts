@@ -397,6 +397,74 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/backups': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List Backups
+		 * @description The backups in the backup directory, newest first, and the backup schedule.
+		 */
+		get: operations['list_backups_api_v1_backups_get'];
+		put?: never;
+		/**
+		 * Create Backup
+		 * @description Queue a backup of the database; the job worker writes it.
+		 */
+		post: operations['create_backup_api_v1_backups_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/backups/schedule': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Save Schedule
+		 * @description Set when the worker makes backups by itself (off by default).
+		 */
+		put: operations['save_schedule_api_v1_backups_schedule_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/backups/{name}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Download Backup
+		 * @description Download a backup file (a ``pg_dump`` archive, restored with ``folianto restore``).
+		 */
+		get: operations['download_backup_api_v1_backups__name__get'];
+		put?: never;
+		post?: never;
+		/**
+		 * Delete Backup
+		 * @description Delete a backup file.
+		 */
+		delete: operations['delete_backup_api_v1_backups__name__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/.well-known/oauth-protected-resource/mcp': {
 		parameters: {
 			query?: never;
@@ -422,6 +490,97 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** BackupOut */
+		BackupOut: {
+			/** Name */
+			name: string;
+			/**
+			 * Size
+			 * @description Size in bytes
+			 */
+			size: number;
+			/**
+			 * Created
+			 * Format: date-time
+			 */
+			created: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'manual' | 'scheduled';
+		};
+		/** BackupOverview */
+		BackupOverview: {
+			/**
+			 * Directory
+			 * @description Backup directory on the server
+			 */
+			directory: string;
+			schedule: components['schemas']['BackupSchedule'];
+			/**
+			 * Running
+			 * @description Whether a backup is being written right now
+			 */
+			running: boolean;
+			/** Last Attempt */
+			last_attempt: string | null;
+			/** Last Success */
+			last_success: string | null;
+			/**
+			 * Last Error
+			 * @description Error of the last attempt, if it failed
+			 */
+			last_error: string | null;
+			/** Backups */
+			backups: components['schemas']['BackupOut'][];
+		};
+		/** BackupQueued */
+		BackupQueued: {
+			/** Queued */
+			queued: boolean;
+		};
+		/**
+		 * BackupSchedule
+		 * @description When the worker makes backups by itself.
+		 */
+		BackupSchedule: {
+			/**
+			 * Enabled
+			 * @default false
+			 */
+			enabled: boolean;
+			/**
+			 * Frequency
+			 * @default daily
+			 * @enum {string}
+			 */
+			frequency: 'daily' | 'weekly';
+			/**
+			 * Time
+			 * @description HH:MM
+			 * @default 02:30
+			 */
+			time: string;
+			/**
+			 * Weekday
+			 * @description Weekly: 0 is Monday, 6 is Sunday
+			 * @default 6
+			 */
+			weekday: number;
+			/**
+			 * Timezone
+			 * @description IANA time zone
+			 * @default UTC
+			 */
+			timezone: string;
+			/**
+			 * Keep
+			 * @description Scheduled backups to keep
+			 * @default 7
+			 */
+			keep: number;
+		};
 		/** DocumentOut */
 		DocumentOut: {
 			/** Id */
@@ -1110,7 +1269,7 @@ export interface operations {
 					'application/json': components['schemas']['TokenCreated'];
 				};
 			};
-			/** @description Unprocessable Entity */
+			/** @description Unprocessable Content */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -1959,6 +2118,195 @@ export interface operations {
 			};
 			/** @description Bad Request */
 			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_backups_api_v1_backups_get: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path?: never;
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupOverview'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	create_backup_api_v1_backups_post: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path?: never;
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupQueued'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	save_schedule_api_v1_backups_schedule_put: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path?: never;
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BackupSchedule'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupSchedule'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	download_backup_api_v1_backups__name__get: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path: {
+				name: string;
+			};
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/octet-stream': unknown;
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	delete_backup_api_v1_backups__name__delete: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path: {
+				name: string;
+			};
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
