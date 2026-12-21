@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1](https://github.com/tak289/folianto/compare/v0.10.0...v0.10.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **backend:** accept URL-encoded database passwords in folianto migrate ([#12](https://github.com/tak289/folianto/issues/12)) ([d052629](https://github.com/tak289/folianto/commit/d0526290a02485b8b474bc2fbb10a3e0cbbb1349))
+
 ## [0.10.0](https://github.com/tak289/folianto/compare/v0.9.0...v0.10.0) (2026-12-21)
 
 
