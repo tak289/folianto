@@ -26,6 +26,10 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Pull requests opened with GITHUB_TOKEN do not start other workflows, so CI would
+          # never run on the release pull request. RELEASE_PLEASE_TOKEN, a fine-grained token
+          # for this repository, avoids that; without it release-please falls back to GITHUB_TOKEN.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
   publish:
     needs: release-please
