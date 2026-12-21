@@ -1,0 +1,34 @@
+name: openSUSE Build Service
+
+# Updates the Folianto package on the openSUSE Build Service (OBS) to the latest release. OBS
+# then builds the rpm and deb packages and publishes them in signed repositories.
+#
+# The workflow only triggers the source services of the OBS package (packaging/obs/_service);
+# they fetch the latest release tag and its file tree from GitHub themselves. It needs the
+# repository secret OBS_TOKEN, an OBS token bound to the package that may only run its services
+# (see packaging/README.md). Without the secret the workflow does nothing.
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      OBS_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the source services of the OBS package
+        env:
+          OBS_TOKEN: ${{ secrets.OBS_TOKEN }}
+          OBS_API: ${{ vars.OBS_API || 'https://api.opensuse.org' }}
+        run: |
+          if [ -z "$OBS_TOKEN" ]; then
+            echo "::notice::OBS_TOKEN is not set; the OBS package is not updated."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors \
+            --request POST --header "Authorization: Token $OBS_TOKEN" \
+            "$OBS_API/trigger/runservice"

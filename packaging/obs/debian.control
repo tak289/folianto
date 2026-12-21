@@ -11,6 +11,7 @@ Package: folianto
 Architecture: amd64
 Depends: libc6 (>= 2.28), adduser, ${misc:Depends}
 Recommends: postgresql (>= 16), postgresql-client, tesseract-ocr, tesseract-ocr-deu
+Suggests: nginx | apache2
 Description: Self-hosted web library server for documents
  Folianto indexes PDF documents from folders, makes them searchable with full-text search
  and serves them in the browser with per-library access control. Library folders are only

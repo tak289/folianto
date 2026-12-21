@@ -2,7 +2,7 @@ name: Release
 
 # release-please keeps a release pull request up to date with the next version and its
 # changelog. Merging that pull request tags the release; the packages and the container
-# image are then built and published for it.
+# image are then built and published for it, and the openSUSE Build Service package is updated.
 on:
   push:
     branches: [main]
@@ -36,3 +36,9 @@ jobs:
     uses: ./.github/workflows/packages.yml
     with:
       release-tag: ${{ needs.release-please.outputs.tag }}
+
+  obs:
+    needs: publish
+    uses: ./.github/workflows/obs.yml
+    secrets:
+      OBS_TOKEN: ${{ secrets.OBS_TOKEN }}

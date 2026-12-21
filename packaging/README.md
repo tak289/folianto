@@ -64,12 +64,45 @@ namcap PKGBUILD && makepkg -f && git commit -am "Update to VERSION" && git push
 
 ### openSUSE Build Service
 
-`obs/` holds an OBS package that builds rpm packages (`folianto.spec`, for openSUSE and Fedora
-targets) and deb packages (`folianto.dsc` and `debian.*`, for Debian and Ubuntu targets) and
-publishes them as signed repositories. `_service` downloads the release's file tree. Set up once
-with `osc meta prj` / `osc meta pkg` (project `home:<user>:folianto`), check in the files of `obs/`,
-and for each release update the version in `_service`, `folianto.spec`, `folianto.dsc` and
-`debian.changelog`.
+`obs/` holds an OBS package that builds rpm packages (`folianto.spec`, for openSUSE and Fedora)
+and deb packages (`folianto.dsc` and `debian.*`, for Debian and Ubuntu) and publishes them as
+signed repositories. Only `_service` is checked in on OBS. Its source services take everything
+else from the latest release, without manual edits per release:
+
+1. `obs_scm` checks out the latest tag `v*` and extracts the spec and the Debian files from it.
+2. `set_version` writes the version of that tag into the spec, the `.dsc` and `debian.changelog`.
+3. `download_files` fetches `Source0` of the spec, the release's file tree.
+
+After each release, the release workflow runs `.github/workflows/obs.yml`, which triggers these
+services with an OBS token; OBS then rebuilds and publishes the packages. The workflow can also
+be started by hand (Actions, openSUSE Build Service, Run workflow). OBS fetches the repository
+and the release anonymously, so the GitHub repository must be public.
+
+`project.xml` defines the OBS project `home:<user>:folianto` with its repositories: openSUSE
+Tumbleweed and Leap 16.0, Fedora 44 and 45, Debian 13, Ubuntu 24.04 and 26.04 (x86_64).
+
+One-time setup, with [osc](https://github.com/openSUSE/osc) (replace `USER` with the OBS user
+name; the web interface offers the same under Subprojects, Repositories, Meta and Manage Your
+Tokens):
+
+```sh
+sed 's/USER/<obs-user>/g' packaging/obs/project.xml > /tmp/project.xml
+osc meta prj -F /tmp/project.xml home:USER:folianto
+osc checkout home:USER:folianto && cd home:USER:folianto
+osc mkpac folianto && cp <folianto>/packaging/obs/_service folianto/
+osc add folianto/_service && osc commit -m "Build Folianto from its GitHub releases" folianto
+osc token --create home:USER:folianto folianto    # operation runservice, bound to the package
+```
+
+Store the token's secret as the repository secret `OBS_TOKEN` (Settings, Secrets and variables,
+Actions). It can only run the services of this one package; no OBS password is stored anywhere.
+For another OBS instance set the repository variable `OBS_API` (default
+`https://api.opensuse.org`).
+
+The repositories are published at
+`https://download.opensuse.org/repositories/home:/USER:/folianto/<repository>/`, for example
+`openSUSE_Tumbleweed`, `Fedora_44` or `Debian_13`; each holds a `.repo` file (rpm) or a
+`Release.key` (deb) for adding it to the package manager.
 
 The spec and the Debian files are tested with `rpmbuild` (openSUSE Leap 16.0) and
 `dpkg-buildpackage` (Debian 13); the AUR package with `makepkg` and `namcap`.
