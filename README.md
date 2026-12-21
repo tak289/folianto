@@ -1,7 +1,11 @@
 # Folianto
 
 [![CI](https://github.com/tak289/folianto/actions/workflows/ci.yml/badge.svg)](https://github.com/tak289/folianto/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tak289/folianto)](https://github.com/tak289/folianto/releases/latest)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-tak289.github.io%2Ffolianto-blue)](https://tak289.github.io/folianto/)
+[![Container image](https://img.shields.io/badge/image-ghcr.io%2Ftak289%2Ffolianto-blue?logo=docker)](https://github.com/tak289/folianto/pkgs/container/folianto)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tak289/folianto/badge)](https://scorecard.dev/viewer/?uri=github.com/tak289/folianto)
 
 Folianto is a self-hosted, web-based library server for your documents: manuals, invoices, books,
 scientific articles. It indexes PDFs from folders you already have, makes them searchable, and
@@ -25,6 +29,9 @@ serves them in the browser with per-library access control.
 
 > Status: early development. The first version covers setup, users and groups, libraries,
 > indexing, search and the document viewer.
+
+The full documentation, including the API reference, is at
+<https://tak289.github.io/folianto/>.
 
 ## Quick start with Docker Compose
 
