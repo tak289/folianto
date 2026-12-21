@@ -40,8 +40,8 @@ jobs:
       # Public manuals for the real-world tests, downloaded from their publishers once.
       FOLIANTO_TEST_MANUALS: ${{ github.workspace }}/.cache/manuals
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Install Tesseract for the OCR tests
         run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu
       # The backup round trip needs pg_dump and pg_restore of the server's version (18), from
@@ -52,7 +52,7 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-client-18
       - name: Cache the public manuals
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: .cache/manuals
           key: manuals-${{ hashFiles('backend/tests/test_public_manuals.py') }}
@@ -68,7 +68,7 @@ jobs:
             echo "### Backend coverage"
             uv run coverage report --format=markdown
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: backend-coverage
@@ -77,7 +77,7 @@ jobs:
             backend/coverage.xml
       - name: Upload to Codecov
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           files: backend/coverage.xml
           flags: backend
@@ -89,8 +89,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -102,14 +102,14 @@ jobs:
       - name: Coverage summary
         if: always()
         run: node scripts/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: frontend-coverage
           path: frontend/coverage/
       - name: Upload to Codecov
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           files: frontend/coverage/lcov.info
           flags: frontend
@@ -135,11 +135,11 @@ jobs:
     env:
       E2E_DATABASE_URL: postgresql+psycopg://folianto:folianto@localhost:5432/folianto_e2e
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv sync --locked
         working-directory: backend
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -148,7 +148,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: failure()
         with:
           name: playwright-report
