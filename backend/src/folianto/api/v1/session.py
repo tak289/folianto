@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from folianto import accounts
+from folianto import accounts, ldap
 from folianto.api.v1.deps import SESSION_COOKIE, CurrentUser, Db, SessionUser
 from folianto.api.v1.schemas import (
     LoginRequest,
@@ -12,6 +12,7 @@ from folianto.api.v1.schemas import (
     UserOut,
     problems,
 )
+from folianto.auth import password_login
 from folianto.config import get_settings
 from folianto.models import User
 from folianto.security import verify_password
@@ -55,10 +56,18 @@ async def setup(body: SetupRequest, db: Db, response: Response) -> UserOut:
     return await login_response(db, user, response)
 
 
-@router.post("/session", responses=problems(401))
-async def login(body: LoginRequest, db: Db, response: Response) -> UserOut:
-    """Log in with username and password; sets the session cookie."""
-    user = await accounts.authenticate(db, body.username, body.password)
+@router.post("/session", responses=problems(401, 503))
+async def login(body: LoginRequest, db: Db, request: Request, response: Response) -> UserOut:
+    """Log in with username and password (local or LDAP account); sets the session cookie."""
+    try:
+        user = await password_login(
+            db, get_settings(), request.app.state.ldap, body.username, body.password
+        )
+    except ldap.LdapUnavailableError as error:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the user directory is not available"
+        ) from error
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong username or password")
     return await login_response(db, user, response)
@@ -83,10 +92,12 @@ async def me(user: CurrentUser) -> UserOut:
 @router.put(
     "/session/password",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=problems(400),
+    responses=problems(400, 409),
 )
 async def change_password(body: PasswordChange, user: SessionUser, db: Db) -> None:
-    """Change the own password. Ends all sessions of the user."""
+    """Change the own password. Ends all sessions of the user. Only for local accounts."""
+    if user.source != "local":
+        raise HTTPException(status.HTTP_409_CONFLICT, "the password is managed by the directory")
     if not verify_password(user.password_hash, body.current_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is wrong")
     await accounts.set_password(db, user, body.new_password)

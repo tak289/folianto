@@ -12,6 +12,7 @@ site_dir: site
 nav:
   - Overview: index.md
   - Folders, configuration and backups: operations.md
+  - Logging in with LDAP: ldap.md
   - Connecting agents (MCP): agents.md
   - Architecture: architecture.md
   - API reference: api.md

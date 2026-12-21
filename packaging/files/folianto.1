@@ -140,6 +140,18 @@ The other
 settings (audience, required scopes, user name claim, introspection) are described in
 .IR /usr/share/doc/folianto/README.md .
 .TP
+.B FOLIANTO_LDAP_URL
+URL of an LDAP server
+.RI ( ldaps:// " or " ldap:// )
+whose accounts may log in. Requires
+.BR FOLIANTO_LDAP_USER_BASE .
+The other
+.B FOLIANTO_LDAP_*
+settings (service account, user and group search, required group, administrator group, group
+synchronisation, TLS) are described in
+.IR /usr/share/doc/folianto/README.md
+and in the online documentation.
+.TP
 .B FOLIANTO_MCP_TOKEN
 Personal access token for
 .BR "folianto mcp \-\-stdio" .

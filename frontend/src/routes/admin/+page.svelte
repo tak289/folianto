@@ -390,6 +390,12 @@
 
 		<section>
 			<h2>Users</h2>
+			{#if users.some((user) => user.source === 'ldap')}
+				<p class="muted small">
+					LDAP users get their memberships of groups that are named like LDAP groups from
+					the directory at every login and in the regular synchronisation.
+				</p>
+			{/if}
 			<table>
 				<thead>
 					<tr>
@@ -401,6 +407,9 @@
 						<tr>
 							<td>
 								{user.username}
+								{#if user.source !== 'local'}
+									<span class="muted small">({user.source.toUpperCase()})</span>
+								{/if}
 								<div class="muted small">{user.display_name}</div>
 							</td>
 							<td>
@@ -435,9 +444,11 @@
 								/>
 							</td>
 							<td class="actions">
-								<button class="secondary" onclick={() => resetPassword(user)}>
-									Password
-								</button>
+								{#if user.source === 'local'}
+									<button class="secondary" onclick={() => resetPassword(user)}>
+										Password
+									</button>
+								{/if}
 								{#if user.id !== session.user?.id}
 									<button class="danger" onclick={() => deleteUser(user)}>
 										Delete

@@ -68,6 +68,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(128), default="")
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Where the account comes from: "local" (password in Folianto), "ldap" or "oauth". Only
+    # local accounts log in with the password stored here.
+    source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = _now()

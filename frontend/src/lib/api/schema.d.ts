@@ -83,7 +83,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Login
-		 * @description Log in with username and password; sets the session cookie.
+		 * @description Log in with username and password (local or LDAP account); sets the session cookie.
 		 */
 		post: operations['login_api_v1_session_post'];
 		/**
@@ -106,7 +106,7 @@ export interface paths {
 		get?: never;
 		/**
 		 * Change Password
-		 * @description Change the own password. Ends all sessions of the user.
+		 * @description Change the own password. Ends all sessions of the user. Only for local accounts.
 		 */
 		put: operations['change_password_api_v1_session_password_put'];
 		post?: never;
@@ -813,6 +813,8 @@ export interface components {
 			database: string;
 			/** Setup Required */
 			setup_required: boolean;
+			/** Ldap Enabled */
+			ldap_enabled: boolean;
 			/** Documents */
 			documents: number;
 			/** Documents Pending */
@@ -920,6 +922,11 @@ export interface components {
 			username: string;
 			/** Display Name */
 			display_name: string;
+			/**
+			 * Source
+			 * @enum {string}
+			 */
+			source: 'local' | 'ldap' | 'oauth';
 			/** Is Admin */
 			is_admin: boolean;
 			/** Is Active */
@@ -1146,6 +1153,15 @@ export interface operations {
 					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
 		};
 	};
 	logout_api_v1_session_delete: {
@@ -1192,6 +1208,15 @@ export interface operations {
 			};
 			/** @description Bad Request */
 			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

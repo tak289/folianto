@@ -72,6 +72,7 @@ async def test_auto_provisioning(db: AsyncSession) -> None:
     assert principal.user.username == "reader"
     assert not principal.user.is_admin
     assert principal.user.groups == []
+    assert principal.user.source == "oauth"
     assert await accounts.authenticate(db, "reader", "") is None
 
 

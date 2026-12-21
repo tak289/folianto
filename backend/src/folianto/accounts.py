@@ -42,6 +42,7 @@ async def create_user(
     *,
     is_admin: bool = False,
     groups: list[Group] | None = None,
+    source: str = "local",
 ) -> User:
     """Create a user. Usernames are unique (case-insensitive) and stored in lower case."""
     username = username.strip().lower()
@@ -53,11 +54,12 @@ async def create_user(
         password_hash=hash_password(password),
         is_admin=is_admin,
         is_active=True,
+        source=source,
         groups=groups or [],
     )
     db.add(user)
     await db.flush()
-    log.info("user created", extra={"user": username, "admin": is_admin})
+    log.info("user created", extra={"user": username, "admin": is_admin, "source": source})
     return user
 
 
@@ -74,9 +76,18 @@ async def set_password(db: AsyncSession, user: User, password: str) -> None:
 
 
 async def authenticate(db: AsyncSession, username: str, password: str) -> User | None:
-    """Return the active user with these credentials, or None."""
+    """Return the active local user with these credentials, or None.
+
+    Only local accounts have a usable password in Folianto; LDAP and OAuth users log in
+    elsewhere.
+    """
     user = await user_by_name(db, username)
-    if user is None or not user.is_active or not verify_password(user.password_hash, password):
+    if (
+        user is None
+        or user.source != "local"
+        or not user.is_active
+        or not verify_password(user.password_hash, password)
+    ):
         log.warning("login failed", extra={"user": username})
         return None
     return user

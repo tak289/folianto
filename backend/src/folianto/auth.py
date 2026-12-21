@@ -12,7 +12,7 @@ from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import accounts, tokens
+from folianto import accounts, ldap, tokens
 from folianto.config import Settings
 from folianto.models import User
 from folianto.oauth import OAuthError, OAuthValidator
@@ -70,9 +70,31 @@ async def bearer_principal(
     if user is None and settings.oauth_auto_provision:
         # The user logs in through the identity provider only; the local password is unusable.
         user = await accounts.create_user(
-            db, identity.username, secrets.token_urlsafe(32), identity.username
+            db, identity.username, secrets.token_urlsafe(32), identity.username, source="oauth"
         )
         log.info("user provisioned from identity provider", extra={"user": identity.username})
     if user is None or not user.is_active:
         raise AuthError(f"no active Folianto user {identity.username!r}")
     return Principal(user, "oauth", identity.scopes | {tokens.SCOPE_DOCUMENTS_READ})
+
+
+async def password_login(
+    db: AsyncSession,
+    settings: Settings,
+    directory: ldap.Directory | None,
+    username: str,
+    password: str,
+) -> User | None:
+    """The user who logs in with this username and password, or None.
+
+    Local accounts check the password stored in Folianto, all others (and unknown users) the
+    LDAP directory, if one is configured. Raises :class:`ldap.LdapUnavailableError` when the
+    directory is needed but cannot be asked.
+    """
+    user = await accounts.user_by_name(db, username)
+    if directory is None or (user is not None and user.source == "local"):
+        return await accounts.authenticate(db, username, password)
+    user = await ldap.login(db, settings, directory, username, password)
+    if user is None:
+        log.warning("login failed", extra={"user": username, "source": ldap.SOURCE})
+    return user
