@@ -71,7 +71,8 @@ else from the latest release, without manual edits per release:
 
 1. `obs_scm` checks out the latest tag `v*` and extracts the spec and the Debian files from it.
 2. `set_version` writes the version of that tag into the spec, the `.dsc` and `debian.changelog`.
-3. `download_files` fetches `Source0` of the spec, the release's file tree.
+3. `download_files` fetches the sources of the spec: the release's file tree (`Source0`) and
+   `folianto-rpmlintrc` (`Source1`), the rpmlint filters for the bundled Python runtime.
 
 After each release, the release workflow runs `.github/workflows/obs.yml`, which triggers these
 services with an OBS token; OBS then rebuilds and publishes the packages. The workflow can also
