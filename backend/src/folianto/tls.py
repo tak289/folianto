@@ -41,13 +41,10 @@ def default_hostnames() -> list[str]:
 
 
 def certificate_dir(settings: Settings) -> Path:
-    """Where the certificate is kept: ``FOLIANTO_TLS_DIR``, else the systemd state directory
-    (``$STATE_DIRECTORY/tls``), else ``~/.local/state/folianto/tls``."""
+    """Where the certificate is kept: ``FOLIANTO_TLS_DIR``, else ``tls`` in the data directory."""
     if settings.tls_dir is not None:
         return settings.tls_dir
-    state = os.environ.get("STATE_DIRECTORY")
-    base = Path(state) if state else Path.home() / ".local/state/folianto"
-    return base / "tls"
+    return settings.state_dir / "tls"
 
 
 def _san_entry(name: str) -> x509.GeneralName:

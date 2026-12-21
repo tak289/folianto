@@ -2,8 +2,9 @@
 
 from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from folianto.models import DocumentStatus
 from folianto.security import MIN_PASSWORD_LENGTH
@@ -196,3 +197,48 @@ class TokenCreate(BaseModel):
 
 class TokenCreated(TokenOut):
     token: str = Field(description="The token. It is shown only once.")
+
+
+class BackupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    size: int = Field(description="Size in bytes")
+    created: datetime
+    kind: Literal["manual", "scheduled"]
+
+
+class BackupSchedule(BaseModel):
+    """When the worker makes backups by itself."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    enabled: bool = False
+    frequency: Literal["daily", "weekly"] = "daily"
+    time: str = Field(default="02:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="HH:MM")
+    weekday: int = Field(default=6, ge=0, le=6, description="Weekly: 0 is Monday, 6 is Sunday")
+    timezone: str = Field(default="UTC", max_length=64, description="IANA time zone")
+    keep: int = Field(default=7, ge=1, le=1000, description="Scheduled backups to keep")
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"unknown time zone {value!r}") from error
+        return value
+
+
+class BackupOverview(BaseModel):
+    directory: str = Field(description="Backup directory on the server")
+    schedule: BackupSchedule
+    running: bool = Field(description="Whether a backup is being written right now")
+    last_attempt: datetime | None
+    last_success: datetime | None
+    last_error: str | None = Field(description="Error of the last attempt, if it failed")
+    backups: list[BackupOut]
+
+
+class BackupQueued(BaseModel):
+    queued: bool

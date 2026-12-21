@@ -1,11 +1,12 @@
 """Background jobs, run by ``folianto worker`` through the Procrastinate queue in PostgreSQL."""
 
 import logging
+from datetime import UTC, datetime
 
 import procrastinate
 from sqlalchemy import select
 
-from folianto import accounts, ocr, semantic
+from folianto import accounts, backups, ocr, semantic
 from folianto.config import get_settings
 from folianto.db import session_scope
 from folianto.indexing import index_document
@@ -174,6 +175,36 @@ async def defer_scan(library_id: int) -> bool:
     except procrastinate.exceptions.AlreadyEnqueued:
         return False
     return True
+
+
+@app.task(name="folianto.backup", queue="backup")
+async def backup_task() -> str:
+    """Make a backup on request (from the web interface or the API)."""
+    return (await backups.create_backup(get_settings(), "manual")).name
+
+
+async def defer_backup() -> bool:
+    """Queue a backup. Returns False if one is already waiting."""
+    try:
+        await backup_task.configure(queueing_lock="backup").defer_async()
+    except procrastinate.exceptions.AlreadyEnqueued:
+        return False
+    return True
+
+
+@app.periodic(cron="*/5 * * * *", periodic_id="backup_check")
+@app.task(name="folianto.scheduled_backup", queue="backup")
+async def scheduled_backup(timestamp: int) -> str | None:
+    """Make a backup if the schedule set by an administrator says one is due, and delete the
+    oldest scheduled ones beyond the limit. Checked every five minutes."""
+    settings = get_settings()
+    async with session_scope() as db:
+        schedule = await backups.get_schedule(db)
+    if not backups.due(schedule, datetime.now(UTC), settings.backup_dir):
+        return None
+    backup = await backups.create_backup(settings, "scheduled")
+    backups.prune(settings.backup_dir, schedule.keep)
+    return backup.name
 
 
 async def ensure_schema() -> bool:
