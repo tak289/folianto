@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0](https://github.com/tak289/folianto/compare/v0.11.1...v0.12.0) (2026-12-21)
+
+
+### Features
+
+* light and dark theme, readable form fields in Firefox ([#20](https://github.com/tak289/folianto/issues/20)) ([a5406c9](https://github.com/tak289/folianto/commit/a5406c9c41bd53fada741540679675ada7d9edda))
+
 ## [0.11.1](https://github.com/tak289/folianto/compare/v0.11.0...v0.11.1) (2026-12-21)
 
 
