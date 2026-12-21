@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1](https://github.com/tak289/folianto/compare/v0.11.0...v0.11.1) (2026-12-21)
+
+
+### Build and Packaging
+
+* **packaging:** pass rpmlint on openSUSE for the OBS package ([#17](https://github.com/tak289/folianto/issues/17)) ([73fcc3e](https://github.com/tak289/folianto/commit/73fcc3efe64deaaed57db3189bdd640ac67477bd))
+
 ## [0.11.0](https://github.com/tak289/folianto/compare/v0.10.1...v0.11.0) (2026-12-21)
 
 
