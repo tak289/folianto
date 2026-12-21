@@ -87,7 +87,7 @@ async def set_theme(db: AsyncSession, user: User, theme: str) -> None:
         raise AccountError(f"unknown theme: {theme}")
     user.theme = theme
     await db.flush()
-    log.info("theme changed", extra={"user": user.username, "theme": theme})
+    log.info("theme changed", extra={"user": user.username, "theme": untrusted(theme)})
 
 
 async def authenticate(db: AsyncSession, username: str, password: str) -> User | None:

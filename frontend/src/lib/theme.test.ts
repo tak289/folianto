@@ -174,7 +174,8 @@ describe('inline script in app.html', () => {
 	// The page applies the cached theme before the first paint, before any module loads. It
 	// must reach the same result as the controller.
 	const html = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
-	const code = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+	const start = html.indexOf('<script>') + '<script>'.length;
+	const code = html.slice(start, html.indexOf('</script>', start));
 
 	function run(
 		stored: string | null,
