@@ -92,6 +92,7 @@
 		--border: #d9d4cc;
 		--muted: #6b6560;
 		--danger: #a4262c;
+		color-scheme: light;
 		font-family: system-ui, sans-serif;
 		color: #222;
 		background: #fbfaf8;
@@ -110,11 +111,18 @@
 	:global(input, select, textarea, button) {
 		font: inherit;
 	}
+	/* Form fields get both colours explicitly: browsers draw them with system colours, which
+	   can be light text from a dark desktop theme on the background set here. */
 	:global(input:not([type='checkbox']), select, textarea) {
 		padding: 0.45rem 0.6rem;
 		border: 1px solid var(--border);
 		border-radius: 4px;
 		background: white;
+		color: #222;
+	}
+	:global(option, optgroup) {
+		background: white;
+		color: #222;
 	}
 	:global(button) {
 		padding: 0.45rem 0.9rem;
