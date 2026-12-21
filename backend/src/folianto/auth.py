@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts, ldap, tokens
 from folianto.config import Settings
+from folianto.logs import untrusted
 from folianto.models import User
 from folianto.oauth import OAuthError, OAuthValidator
 
@@ -96,5 +97,5 @@ async def password_login(
         return await accounts.authenticate(db, username, password)
     user = await ldap.login(db, settings, directory, username, password)
     if user is None:
-        log.warning("login failed", extra={"user": username, "source": ldap.SOURCE})
+        log.warning("login failed", extra={"user": untrusted(username), "source": ldap.SOURCE})
     return user

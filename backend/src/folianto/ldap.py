@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts
 from folianto.config import Settings
+from folianto.logs import untrusted
 from folianto.models import Group, Session, User
 
 log = logging.getLogger(__name__)
@@ -162,7 +163,8 @@ class Directory:
         if len(entries) != 1:
             if entries:
                 log.warning(
-                    "LDAP username is not unique", extra={"user": username, "count": len(entries)}
+                    "LDAP username is not unique",
+                    extra={"user": untrusted(username), "count": len(entries)},
                 )
             return None
         return entries[0]
@@ -217,10 +219,10 @@ class Directory:
         async with self._connection() as connection:
             entry = await self._find_user(connection, username)
             if entry is None:
-                log.info("LDAP user not found", extra={"user": username})
+                log.info("LDAP user not found", extra={"user": untrusted(username)})
                 return None
             if not await self._password_ok(str(entry.dn), password):
-                log.warning("LDAP password wrong", extra={"user": username})
+                log.warning("LDAP password wrong", extra={"user": untrusted(username)})
                 return None
             return await self._user(connection, entry)
 

@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import bonsai
+from argon2 import PasswordHasher
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -32,9 +33,19 @@ SERVICE_PASSWORD = "service-secret"
 PEOPLE = f"ou=people,{BASE}"
 GROUPS = f"ou=groups,{BASE}"
 
+# Ubuntu confines /usr/sbin/slapd with AppArmor to its system folders.
+APPARMOR_HINT = (
+    "on Ubuntu, AppArmor confines slapd; run "
+    "'sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd' to test"
+)
 SCHEMA_DIRS = (Path("/etc/ldap/schema"), Path("/etc/openldap/schema"))
 MODULE_DIRS = (Path("/usr/lib/ldap"), Path("/usr/lib/openldap"), Path("/usr/lib64/openldap"))
 SLAPD_PATHS = ("/usr/sbin/slapd", "/usr/lib/slapd", "/usr/libexec/slapd")
+
+
+def hashed(password: str) -> str:
+    """A userPassword/rootpw value for slapd's argon2 module, never the clear text."""
+    return "{ARGON2}" + PasswordHasher(time_cost=1, memory_cost=8192).hash(password)
 
 
 def _person(uid: str, name: str, password: str, number: int) -> str:
@@ -47,7 +58,7 @@ sn: {name.split()[-1]}
 uidNumber: {number}
 gidNumber: {number}
 homeDirectory: /home/{uid}
-userPassword: {password}
+userPassword: {hashed(password)}
 """
 
 
@@ -69,7 +80,7 @@ dn: {SERVICE_DN}
 objectClass: applicationProcess
 objectClass: simpleSecurityObject
 cn: folianto
-userPassword: {SERVICE_PASSWORD}
+userPassword: {hashed(SERVICE_PASSWORD)}
 
 dn: {PEOPLE}
 objectClass: organizationalUnit
@@ -136,7 +147,7 @@ class Slapd:
         entry = bonsai.LDAPEntry(dn)
         entry["objectClass"] = ["inetOrgPerson"]
         entry["uid"], entry["cn"], entry["sn"] = uid, name, name
-        entry["userPassword"] = password
+        entry["userPassword"] = hashed(password)
         async with self._admin().connect(is_async=True) as connection:
             await connection.add(entry)
         return dn
@@ -203,8 +214,11 @@ def _config(directory: Path) -> Path:
     schema = next((d for d in SCHEMA_DIRS if (d / "core.schema").is_file()), None)
     if schema is None:
         raise RuntimeError("OpenLDAP schema files not found")
-    modules = next((d for d in MODULE_DIRS if any(d.glob("back_mdb.*"))), None)
-    module_lines = f"modulepath {modules}\nmoduleload back_mdb\n" if modules else ""
+    modules = next((d for d in MODULE_DIRS if any(d.glob("argon2.*"))), None)
+    if modules is None:
+        raise RuntimeError("the slapd module argon2 was not found")
+    backend = "moduleload back_mdb\n" if any(modules.glob("back_mdb.*")) else ""
+    module_lines = f"modulepath {modules}\n{backend}moduleload argon2\n"
     (directory / "db").mkdir()
     config = directory / "slapd.conf"
     config.write_text(
@@ -221,7 +235,7 @@ database mdb
 maxsize 10485760
 suffix "{BASE}"
 rootdn "{ROOT_DN}"
-rootpw {ROOT_PASSWORD}
+rootpw {hashed(ROOT_PASSWORD)}
 directory {directory}/db
 access to attrs=userPassword by anonymous auth by * none
 access to * by * read
@@ -234,7 +248,8 @@ def _wait_for(port: int, process: subprocess.Popen[bytes], seconds: float = 10) 
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f"slapd exited with {process.returncode}")
+            stderr = process.stderr.read().decode() if process.stderr else ""
+            raise RuntimeError(f"slapd exited with {process.returncode}:\n{stderr}")
         with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 0.2):
             return
         time.sleep(0.05)
@@ -243,18 +258,19 @@ def _wait_for(port: int, process: subprocess.Popen[bytes], seconds: float = 10) 
 
 @contextlib.contextmanager
 def running_slapd(slapd: str) -> Iterator[Slapd]:
-    # /var/tmp: AppArmor (Ubuntu) lets slapd read and write there.
-    parent = "/var/tmp" if Path("/var/tmp").is_dir() else None  # noqa: S108
-    with tempfile.TemporaryDirectory(prefix="folianto-slapd-", dir=parent) as name:
+    with tempfile.TemporaryDirectory(prefix="folianto-slapd-") as name:
         directory = Path(name)
         ca_cert = make_certificates(directory)
         config = _config(directory)
         (directory / "directory.ldif").write_text(DIRECTORY)
-        subprocess.run(  # noqa: S603
+        load = subprocess.run(  # noqa: S603
             [slapd, "-T", "add", "-f", str(config), "-l", str(directory / "directory.ldif")],
-            check=True,
+            check=False,
             capture_output=True,
+            text=True,
         )
+        if load.returncode != 0:
+            raise RuntimeError(f"slapadd failed ({APPARMOR_HINT}):\n{load.stderr}")
         port, tls_port = _free_port(), _free_port()
         urls = f"ldap://127.0.0.1:{port}/ ldaps://127.0.0.1:{tls_port}/"
         process = subprocess.Popen(  # noqa: S603

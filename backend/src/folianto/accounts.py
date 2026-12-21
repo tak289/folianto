@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from folianto.logs import untrusted
 from folianto.models import AppState, Group, Session, User
 from folianto.security import hash_password, new_session_token, token_hash, verify_password
 
@@ -59,7 +60,9 @@ async def create_user(
     )
     db.add(user)
     await db.flush()
-    log.info("user created", extra={"user": username, "admin": is_admin, "source": source})
+    log.info(
+        "user created", extra={"user": untrusted(username), "admin": is_admin, "source": source}
+    )
     return user
 
 
@@ -88,7 +91,7 @@ async def authenticate(db: AsyncSession, username: str, password: str) -> User |
         or not user.is_active
         or not verify_password(user.password_hash, password)
     ):
-        log.warning("login failed", extra={"user": username})
+        log.warning("login failed", extra={"user": untrusted(username)})
         return None
     return user
 
