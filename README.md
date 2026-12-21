@@ -27,6 +27,8 @@ serves them in the browser with per-library access control.
   access follows their LDAP groups. Local accounts keep working as a fallback.
 - **For AI agents.** An MCP server lets agents search and read your documents, with your
   permissions, through personal access tokens or your own identity provider (OAuth).
+- **Light and dark.** The web interface follows the browser's light or dark setting, or a theme
+  each user chooses in their account.
 - **Easy to run.** Docker Compose, or native packages for Debian, openSUSE and Arch Linux.
 
 > Status: early development. The first version covers setup, users and groups, libraries,
@@ -62,6 +64,8 @@ how to move a 0.9.0 installation from the named volume.
    in the background; the About page shows how many documents are still waiting.
 3. Create groups and users, and choose which groups may read which library. Administrators can
    read every library.
+4. Each user can choose a light or dark colour theme under **Account → Appearance**. The default
+   follows the light or dark setting of the browser or system.
 
 The worker rescans all libraries every hour (`FOLIANTO_SCAN_INTERVAL_MINUTES`); **Scan** on the
 administration page starts a scan at once.
