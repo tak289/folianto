@@ -94,6 +94,10 @@ osc add folianto/_service && osc commit -m "Build Folianto from its GitHub relea
 osc token --create home:USER:folianto folianto    # operation runservice, bound to the package
 ```
 
+`_service` on OBS is not updated from the repository. After a change to
+`packaging/obs/_service`, copy it to the OBS package again (`cp`, `osc commit` as above, or edit
+it in the web interface); the commit runs the services.
+
 Store the token's secret as the repository secret `OBS_TOKEN` (Settings, Secrets and variables,
 Actions). It can only run the services of this one package; no OBS password is stored anywhere.
 For another OBS instance set the repository variable `OBS_API` (default
