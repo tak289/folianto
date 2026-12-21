@@ -16,7 +16,9 @@ optdepends=('postgresql: database server, unless an external one is used'
             'tesseract: OCR of scanned documents'
             'tesseract-data-deu: OCR of German text'
             'tesseract-data-eng: OCR of English text'
-            'pgvector: semantic search')
+            'pgvector: semantic search'
+            'nginx: web server in front of Folianto (reverse proxy, authentication)'
+            'apache: web server in front of Folianto (reverse proxy, authentication)')
 provides=('folianto')
 conflicts=('folianto')
 backup=('etc/folianto/folianto.env')

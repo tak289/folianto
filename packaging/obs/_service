@@ -1,7 +1,32 @@
-<!-- Fetches the file tree of a release. Update the version here and in the spec and debian
-     files when publishing a release (see packaging/README.md). -->
+<!-- Updates the package to the latest Folianto release, without manual edits per release.
+
+     1. obs_scm checks out the latest release tag and takes the build recipes from it, so the
+        package always builds with the recipes of the release it packages.
+     2. set_version writes the version of that tag into the spec, the .dsc and debian.changelog.
+     3. download_files fetches Source0 of the spec: the release's file tree
+        folianto-VERSION-linux-x86_64.tar.gz, attached to the GitHub release.
+
+     The release workflow (.github/workflows/release.yml) runs these services through an OBS
+     token after each release; see packaging/README.md. -->
 <services>
-  <service name="download_url">
-    <param name="url">https://github.com/tak289/folianto/releases/download/v0.9.0/folianto-0.9.0-linux-x86_64.tar.gz</param>
+  <service name="obs_scm">
+    <param name="scm">git</param>
+    <param name="url">https://github.com/tak289/folianto.git</param>
+    <param name="revision">@PARENT_TAG@</param>
+    <param name="match-tag">v*</param>
+    <param name="versionformat">@PARENT_TAG@</param>
+    <param name="versionrewrite-pattern">v(.*)</param>
+    <param name="versionrewrite-replacement">\1</param>
+    <param name="filename">folianto</param>
+    <param name="extract">packaging/obs/folianto.spec</param>
+    <param name="extract">packaging/obs/folianto.dsc</param>
+    <param name="extract">packaging/obs/debian.changelog</param>
+    <param name="extract">packaging/obs/debian.control</param>
+    <param name="extract">packaging/obs/debian.postinst</param>
+    <param name="extract">packaging/obs/debian.rules</param>
   </service>
+  <service name="set_version">
+    <param name="basename">folianto</param>
+  </service>
+  <service name="download_files"/>
 </services>

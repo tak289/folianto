@@ -31,6 +31,9 @@ recommends:
   - postgresql-client
   - tesseract-ocr
   - tesseract-ocr-deu
+# Folianto serves HTTP and HTTPS itself; a web server in front of it is optional.
+suggests:
+  - nginx | apache2
 
 overrides:
   # Bundled native libraries link against the C and C++ runtime and zlib of the system.
@@ -50,6 +53,8 @@ overrides:
       - postgresql-server
       - postgresql
       - tesseract
+    suggests:
+      - (nginx or apache2 or httpd)
   archlinux:
     depends:
       - glibc
@@ -60,6 +65,9 @@ overrides:
       - tesseract
       - tesseract-data-deu
       - tesseract-data-eng
+    suggests:
+      - nginx
+      - apache
 
 contents:
   # Application with its bundled Python runtime

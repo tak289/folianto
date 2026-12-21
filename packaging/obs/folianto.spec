@@ -4,6 +4,7 @@
 # Folianto bundles its Python runtime and dependencies, which an OBS build cannot download.
 # The source is therefore the installed file tree that the release workflow builds and attaches
 # to each GitHub release (folianto-VERSION-linux-x86_64.tar.gz, see packaging/build.sh).
+# On OBS, the source services in _service set Version and download Source0 for each release.
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -21,15 +22,26 @@ Release:        0
 Summary:        Self-hosted web library server for documents
 License:        AGPL-3.0-or-later
 URL:            https://github.com/tak289/folianto
-Source0:        %{name}-%{version}-linux-x86_64.tar.gz
+Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}-linux-x86_64.tar.gz
 ExclusiveArch:  x86_64
 BuildRequires:  systemd-rpm-macros
-Requires(pre):  shadow
 Requires:       glibc >= 2.28
+%if 0%{?suse_version}
+Requires(pre):  shadow
 Recommends:     postgresql-server >= 16
 Recommends:     postgresql
 Recommends:     tesseract-ocr
 Recommends:     tesseract-ocr-traineddata-german
+%else
+Requires(pre):  shadow-utils
+Recommends:     postgresql-server >= 16
+Recommends:     postgresql
+Recommends:     tesseract
+Recommends:     tesseract-langpack-deu
+%endif
+# Folianto serves HTTP and HTTPS itself; a web server in front is optional (reverse proxy,
+# authentication in the web server, see docs/architecture.md).
+Suggests:       (nginx or apache2 or httpd)
 
 %description
 Folianto indexes PDF documents from folders, makes them searchable with full-text search
