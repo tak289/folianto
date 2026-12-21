@@ -24,6 +24,11 @@ _STANDARD_ATTRIBUTES = set(vars(logging.makeLogRecord({}))) | {
 QUIET_LOGGERS = ("procrastinate", "alembic.runtime.migration", "mcp", "httpx", "httpx2")
 
 
+def untrusted(value: str) -> str:
+    """``value`` with line breaks escaped, so that input from users cannot forge log lines."""
+    return value.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+
+
 def extra_fields(record: logging.LogRecord) -> dict[str, Any]:
     """Return the structured fields passed to a log call through ``extra=``."""
     return {k: v for k, v in vars(record).items() if k not in _STANDARD_ATTRIBUTES}

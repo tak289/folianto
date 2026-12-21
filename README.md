@@ -23,6 +23,8 @@ serves them in the browser with per-library access control.
   background and become searchable like any other document.
 - **API first.** Everything the web interface does is available through a versioned HTTP API,
   documented with OpenAPI.
+- **Users and groups from LDAP (optional).** Users log in with their directory account; library
+  access follows their LDAP groups. Local accounts keep working as a fallback.
 - **For AI agents.** An MCP server lets agents search and read your documents, with your
   permissions, through personal access tokens or your own identity provider (OAuth).
 - **Easy to run.** Docker Compose, or native packages for Debian, openSUSE and Arch Linux.
@@ -124,6 +126,7 @@ Settings are environment variables, or lines in `.env` in the working directory 
 | `FOLIANTO_LOG_LEVEL`, `FOLIANTO_LOG_FORMAT` | `INFO`, `text` | logging; `json` for log collectors |
 | `FOLIANTO_PUBLIC_URL` | – | public base URL (used in OAuth metadata) |
 | `FOLIANTO_OAUTH_*` | – | external identity provider for agents, see [docs/agents.md](docs/agents.md) |
+| `FOLIANTO_LDAP_*` | – | login with LDAP accounts and groups, see [docs/ldap.md](docs/ldap.md) |
 | `FOLIANTO_MCP_RATE_LIMIT_PER_MINUTE` | `120` | MCP requests per user and minute |
 | `FOLIANTO_CONFIG_FILE` | `/etc/folianto/folianto.env` | configuration file |
 | `FOLIANTO_DATA_DIR` | `/var/lib/folianto` (systemd state directory) | Folianto's own files |
@@ -212,8 +215,6 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 
 - Language detection per page for multilingual documents.
 - Office documents in addition to PDFs.
-- LDAP users and groups for the web interface (agents can already use an identity provider
-  with LDAP federation).
 - Tag-based libraries.
 - Once the repository is public: coverage badge and trends (Codecov), OpenSSF Scorecard badge,
   documentation site on GitHub Pages, CodeQL code scanning and secret scanning with push

@@ -44,6 +44,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Install Tesseract for the OCR tests
         run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu
+      # The LDAP tests start their own slapd (the package's system instance is not used).
+      # AppArmor confines /usr/sbin/slapd to its system folders, so the test server could not
+      # use its temporary folder.
+      - name: Install OpenLDAP for the LDAP tests
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd
+          sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd || true
       # The backup round trip needs pg_dump and pg_restore of the server's version (18), from
       # the PostgreSQL project's repository.
       - name: Install the PostgreSQL 18 client for the backup tests

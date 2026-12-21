@@ -10,6 +10,7 @@ from folianto.logs import (
     configure_logging,
     extra_fields,
     logging_config,
+    untrusted,
 )
 
 
@@ -80,3 +81,7 @@ def test_chatty_libraries_are_quiet_unless_debugging(level: str, quiet: str) -> 
 
 def test_uvicorn_colour_copy_is_not_a_field() -> None:
     assert extra_fields(record(color_message="x")) == {}
+
+
+def test_untrusted_values_cannot_forge_log_lines() -> None:
+    assert untrusted("eve\nINFO admin logged in\r\\") == "eve\\nINFO admin logged in\\r\\\\"

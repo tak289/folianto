@@ -62,7 +62,8 @@ users ─┬─ user_groups ── groups ── library_groups ─┬─ librar
 - **Libraries.** A library groups one or more folders; groups of users receive read access per
   library.
 - **Authentication at the edge.** OAuth/OIDC is expected in a reverse proxy in front of Folianto;
-  local users and LDAP are handled by the application.
+  local users and LDAP are handled by the application. LDAP users are created on their first
+  login, and their Folianto groups follow their LDAP groups (see [LDAP](ldap.md)).
 - **API first.** The frontend uses only the public API.
 
 ## Folder layout

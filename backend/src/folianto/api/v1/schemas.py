@@ -53,6 +53,7 @@ class UserOut(BaseModel):
     id: int
     username: str
     display_name: str
+    source: Literal["local", "ldap", "oauth"]
     is_admin: bool
     is_active: bool
     groups: list[GroupRef]
@@ -168,6 +169,7 @@ class SystemInfo(BaseModel):
     version: str
     database: str
     setup_required: bool
+    ldap_enabled: bool
     documents: int
     documents_pending: int
 

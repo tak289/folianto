@@ -74,6 +74,36 @@ class Settings(BaseSettings):
     oauth_client_id: str | None = None
     oauth_client_secret: SecretStr | None = None
 
+    # LDAP login (off while FOLIANTO_LDAP_URL is unset). Users log in with their directory
+    # account; local accounts such as the first administrator keep working as a fallback.
+    ldap_url: str | None = None  # ldaps://ldap.example.org or ldap://ldap.example.org
+    ldap_start_tls: bool = False  # upgrade an ldap:// connection with StartTLS
+    ldap_ca_cert: Path | None = None  # CA certificates (PEM); default: the system's bundle
+    ldap_tls_verify: bool = True
+    ldap_timeout_seconds: float = 10.0
+    # Account for searching users and groups; without it, searches are anonymous.
+    ldap_bind_dn: str | None = None
+    ldap_bind_password: SecretStr | None = None
+    ldap_user_base: str | None = None
+    ldap_user_filter: str = "(objectClass=inetOrgPerson)"
+    ldap_username_attribute: str = "uid"
+    ldap_display_name_attribute: str = "cn"
+    # Groups: without a group base, no groups are read.
+    ldap_group_base: str | None = None
+    ldap_group_filter: str = (
+        "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup))"
+    )
+    ldap_group_name_attribute: str = "cn"
+    # Default: member and uniqueMember hold the user's DN, memberUid the username. Set one of
+    # them to use only that attribute.
+    ldap_group_member_attribute: str | None = None
+    ldap_required_group: str | None = None  # only its members may log in
+    ldap_admin_group: str | None = None  # its members are administrators
+    ldap_auto_provision: bool = True  # create the Folianto user on the first login
+    ldap_sync_groups: bool = True  # memberships of Folianto groups named like LDAP groups
+    ldap_create_groups: bool = False  # create a Folianto group for every LDAP group of a user
+    ldap_sync_interval_minutes: int = 15  # re-check LDAP users in the background; 0: off
+
     # MCP endpoint
     mcp_allowed_origins: list[str] = []
     mcp_rate_limit_per_minute: int = 120
@@ -88,6 +118,30 @@ class Settings(BaseSettings):
                 "set either FOLIANTO_TLS_CERT and FOLIANTO_TLS_KEY or FOLIANTO_TLS_SELF_SIGNED"
             )
         return self
+
+    @model_validator(mode="after")
+    def _ldap_settings(self) -> Self:
+        if self.ldap_url is None:
+            return self
+        scheme = self.ldap_url.partition("://")[0].lower()
+        if scheme not in ("ldap", "ldaps"):
+            raise ValueError("FOLIANTO_LDAP_URL must start with ldap:// or ldaps://")
+        if self.ldap_start_tls and scheme == "ldaps":
+            raise ValueError("FOLIANTO_LDAP_START_TLS needs an ldap:// URL, not ldaps://")
+        if not self.ldap_user_base:
+            raise ValueError("FOLIANTO_LDAP_USER_BASE must be set together with FOLIANTO_LDAP_URL")
+        if (self.ldap_required_group or self.ldap_admin_group) and not self.ldap_group_base:
+            raise ValueError(
+                "FOLIANTO_LDAP_REQUIRED_GROUP and FOLIANTO_LDAP_ADMIN_GROUP need "
+                "FOLIANTO_LDAP_GROUP_BASE"
+            )
+        if (self.ldap_bind_dn is None) != (self.ldap_bind_password is None):
+            raise ValueError("FOLIANTO_LDAP_BIND_DN and FOLIANTO_LDAP_BIND_PASSWORD go together")
+        return self
+
+    @property
+    def ldap_enabled(self) -> bool:
+        return self.ldap_url is not None
 
     @property
     def oauth_enabled(self) -> bool:

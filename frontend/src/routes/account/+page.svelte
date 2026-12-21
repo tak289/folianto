@@ -146,24 +146,38 @@
 	{#if tokenError}<p role="alert">{tokenError}</p>{/if}
 
 	<h2>Change password</h2>
-	<form class="stack" onsubmit={submit}>
-		<label>
-			Current password
-			<input type="password" bind:value={current} required autocomplete="current-password" />
-		</label>
-		<label>
-			New password <span class="muted">(at least 8 characters)</span>
-			<input
-				type="password"
-				bind:value={next}
-				required
-				minlength="8"
-				autocomplete="new-password"
-			/>
-		</label>
-		{#if error}<p role="alert">{error}</p>{/if}
-		<button>Change password</button>
-	</form>
+	{#if session.user && session.user.source !== 'local'}
+		<p class="muted">
+			Your password is managed by your organisation's user directory{session.user.source ===
+			'ldap'
+				? ' (LDAP)'
+				: ''}. Change it there.
+		</p>
+	{:else}
+		<form class="stack" onsubmit={submit}>
+			<label>
+				Current password
+				<input
+					type="password"
+					bind:value={current}
+					required
+					autocomplete="current-password"
+				/>
+			</label>
+			<label>
+				New password <span class="muted">(at least 8 characters)</span>
+				<input
+					type="password"
+					bind:value={next}
+					required
+					minlength="8"
+					autocomplete="new-password"
+				/>
+			</label>
+			{#if error}<p role="alert">{error}</p>{/if}
+			<button>Change password</button>
+		</form>
+	{/if}
 </main>
 
 <style>

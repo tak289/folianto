@@ -41,7 +41,11 @@ export FOLIANTO_TEST_DATABASE_URL=postgresql+psycopg://folianto:folianto@localho
 The semantic search tests also need the pgvector extension on that server (the `postgres`
 service of the compose file and CI have it) and a user allowed to create it; otherwise they
 are skipped. They use a fake embedding model, so no model server is needed. The OCR tests that
-run Tesseract are skipped when it is not installed.
+run Tesseract are skipped when it is not installed. The LDAP tests start their own OpenLDAP
+server on free local ports and are skipped when `slapd` is not installed (Debian and Ubuntu:
+`slapd`, Arch Linux: `openldap`, Fedora: `openldap-servers`). On Ubuntu, AppArmor confines
+slapd to its system folders; unload its profile for the tests with
+`sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd`.
 
 The tests in `backend/tests/test_public_manuals.py` check real-world PDFs: public manuals
 downloaded from their publishers' own websites (never commit PDFs, and never use your own

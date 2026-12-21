@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import procrastinate
 from sqlalchemy import select
 
-from folianto import accounts, backups, ocr, semantic
+from folianto import accounts, backups, ldap, ocr, semantic
 from folianto.config import get_settings
 from folianto.db import session_scope
 from folianto.indexing import index_document
@@ -205,6 +205,22 @@ async def scheduled_backup(timestamp: int) -> str | None:
     backup = await backups.create_backup(settings, "scheduled")
     backups.prune(settings.backup_dir, schedule.keep)
     return backup.name
+
+
+@app.periodic(cron=scan_cron(get_settings().ldap_sync_interval_minutes), periodic_id="ldap_sync")
+@app.task(name="folianto.ldap_sync", queue="sync")
+async def ldap_sync(timestamp: int) -> ldap.SyncResult | None:
+    """Re-check LDAP users: update their groups and disable those who lost access."""
+    settings = get_settings()
+    if not settings.ldap_enabled or settings.ldap_sync_interval_minutes <= 0:
+        return None
+    directory = ldap.Directory(settings)
+    try:
+        async with session_scope() as db:
+            return await ldap.sync_users(db, settings, directory)
+    except ldap.LdapUnavailableError:
+        log.warning("LDAP synchronisation skipped: directory not available")
+        return None
 
 
 async def ensure_schema() -> bool:
