@@ -9,7 +9,7 @@
 	let { children } = $props();
 
 	const log = getLogger('app');
-	const PUBLIC = ['/setup/', '/login/', '/about/'];
+	const PUBLIC = ['/login/', '/about/'];
 	let failure = $state('');
 
 	// Pages are shown only where the visitor may be; otherwise the redirect below runs first.

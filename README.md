@@ -56,7 +56,8 @@ how to move a 0.9.0 installation from the named volume.
 ## First steps
 
 1. Open the web interface. On the first visit the **setup wizard** asks for the administrator's
-   user name and password.
+   user name and password. It runs only once: afterwards `/setup` leads to the start page, and
+   the API refuses another setup (`409 Conflict`).
 2. Under **Administration**, add a library: a name and one or more folders (paths as the server
    sees them, e.g. `/libraries/sample` inside the container). The folders are scanned and indexed
    in the background; the About page shows how many documents are still waiting.
