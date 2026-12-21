@@ -1,0 +1,16 @@
+# rpmlint filters for the OBS package (openSUSE). The spec fetches this file as Source1, and
+# rpmlint reads it from the package sources.
+#
+# Folianto ships a prebuilt, relocatable Python runtime with its dependencies under
+# /usr/lib/folianto/python. Its libraries are private to Folianto (not in the linker path),
+# were built upstream and are packaged unchanged, so the checks for system libraries and for
+# bytecode compiled during the build do not apply.
+addFilter("missing-hash-section /usr/lib/folianto/python/")
+addFilter("shared-library-not-executable /usr/lib/folianto/python/")
+addFilter("postin-without-ldconfig /usr/lib/folianto/python/")
+addFilter("postun-without-ldconfig /usr/lib/folianto/python/")
+addFilter("python-bytecode-inconsistent-mtime /usr/lib/folianto/python/")
+addFilter("zero-length /usr/lib/folianto/python/")
+addFilter("files-duplicated-waste")
+# The changelog of the release is CHANGELOG.md; the spec carries none.
+addFilter("no-changelogname-tag")

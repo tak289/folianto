@@ -4,7 +4,8 @@
 # Folianto bundles its Python runtime and dependencies, which an OBS build cannot download.
 # The source is therefore the installed file tree that the release workflow builds and attaches
 # to each GitHub release (folianto-VERSION-linux-x86_64.tar.gz, see packaging/build.sh).
-# On OBS, the source services in _service set Version and download Source0 for each release.
+# On OBS, the source services in _service set Version and download Source0 and Source1 for each
+# release.
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -23,6 +24,8 @@ Summary:        Self-hosted web library server for documents
 License:        AGPL-3.0-or-later
 URL:            https://github.com/tak289/folianto
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}-linux-x86_64.tar.gz
+# rpmlint filters for the bundled runtime (openSUSE); fetched by download_files on OBS.
+Source1:        https://raw.githubusercontent.com/tak289/folianto/v%{version}/packaging/obs/%{name}-rpmlintrc
 ExclusiveArch:  x86_64
 BuildRequires:  systemd-rpm-macros
 Requires:       glibc >= 2.28
@@ -62,17 +65,32 @@ getent group folianto >/dev/null || groupadd --system folianto
 getent passwd folianto >/dev/null || useradd --system --gid folianto \
     --home-dir /var/lib/folianto --shell /sbin/nologin \
     --comment "Folianto document library server" folianto
+%if 0%{?suse_version}
+%service_add_pre folianto.service folianto-worker.service
+%endif
 exit 0
 
 %post
 systemd-tmpfiles --create folianto.conf >/dev/null 2>&1 || :
+%if 0%{?suse_version}
+%service_add_post folianto.service folianto-worker.service
+%else
 %systemd_post folianto.service folianto-worker.service
+%endif
 
 %preun
+%if 0%{?suse_version}
+%service_del_preun folianto.service folianto-worker.service
+%else
 %systemd_preun folianto.service folianto-worker.service
+%endif
 
 %postun
+%if 0%{?suse_version}
+%service_del_postun folianto.service folianto-worker.service
+%else
 %systemd_postun_with_restart folianto.service folianto-worker.service
+%endif
 
 %files
 %license /usr/share/licenses/folianto
