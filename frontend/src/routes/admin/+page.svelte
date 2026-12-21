@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { api, call, type Group, type Library, type User } from '#lib/api/client.ts';
-	import { formatDate } from '#lib/format.ts';
+	import {
+		api,
+		call,
+		type Backup,
+		type BackupOverview,
+		type BackupSchedule,
+		type Group,
+		type Library,
+		type User
+	} from '#lib/api/client.ts';
+	import { formatBytes, formatDate } from '#lib/format.ts';
 	import { getLogger } from '#lib/logger.ts';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -11,6 +20,11 @@
 	let libraries = $state<Library[]>([]);
 	let users = $state<User[]>([]);
 	let groups = $state<Group[]>([]);
+	let backups = $state<BackupOverview | null>(null);
+	let schedule = $state<BackupSchedule | null>(null);
+	const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+	const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const timezones = Intl.supportedValuesOf('timeZone');
 	let error = $state('');
 	let notice = $state('');
 
@@ -47,11 +61,68 @@
 	}
 
 	async function reload(): Promise<void> {
-		[libraries, users, groups] = await Promise.all([
+		[libraries, users, groups, backups] = await Promise.all([
 			call(api.GET('/api/v1/libraries')),
 			call(api.GET('/api/v1/users')),
-			call(api.GET('/api/v1/groups'))
+			call(api.GET('/api/v1/groups')),
+			call(api.GET('/api/v1/backups'))
 		]);
+		schedule = { ...backups.schedule };
+		// Suggest the browser's time zone while scheduled backups have never been switched on.
+		if (!schedule.enabled && schedule.timezone === 'UTC') schedule.timezone = browserZone;
+	}
+
+	function saveSchedule(event: SubmitEvent): void {
+		event.preventDefault();
+		const body = schedule;
+		if (!body) return;
+		void attempt(
+			() => call(api.PUT('/api/v1/backups/schedule', { body })),
+			body.enabled ? 'Backup schedule saved.' : 'Scheduled backups switched off.'
+		);
+	}
+
+	// Backups are written by the job worker; watch the list until the new one is there.
+	const BACKUP_POLL_MS = 3000;
+	const BACKUP_POLL_LIMIT = 100;
+	let backupTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function watchBackups(since: string | null | undefined, round = 0): void {
+		clearTimeout(backupTimer);
+		backupTimer = setTimeout(async () => {
+			try {
+				backups = await call(api.GET('/api/v1/backups'));
+			} catch (cause) {
+				log.warn(`backup status not available: ${String(cause)}`);
+				return;
+			}
+			const finished = !backups.running && backups.last_attempt !== since;
+			if (!finished && round < BACKUP_POLL_LIMIT) watchBackups(since, round + 1);
+		}, BACKUP_POLL_MS);
+	}
+
+	$effect(() => () => clearTimeout(backupTimer));
+
+	function createBackup(): void {
+		const since = backups?.last_attempt;
+		void attempt(async () => {
+			const result = await call(api.POST('/api/v1/backups'));
+			if (!result.queued) throw new Error('A backup is already waiting to be made.');
+			watchBackups(since);
+		}, 'Backup queued. It appears in the list when the worker has written it.');
+	}
+
+	function deleteBackup(backup: Backup): void {
+		if (!confirm(`Delete the backup “${backup.name}”?`)) return;
+		void attempt(
+			() =>
+				call(
+					api.DELETE('/api/v1/backups/{name}', {
+						params: { path: { name: backup.name } }
+					})
+				),
+			`Backup “${backup.name}” deleted.`
+		);
 	}
 
 	function editLibrary(library: Library | null): void {
@@ -440,6 +511,119 @@
 				<button>Create group</button>
 			</form>
 		</section>
+
+		<section>
+			<h2>Backups</h2>
+			{#if backups}
+				<p class="muted">
+					Backups of the database are written to <code>{backups.directory}</code> on the
+					server. Backups made with <strong>Back up now</strong> are kept until you delete
+					them. Restore a backup on the server with <code>folianto restore</code>.
+				</p>
+				{#if backups.last_error}
+					<p role="alert">
+						The last backup on {formatDate(backups.last_attempt)} failed: {backups.last_error}
+					</p>
+				{/if}
+				<table>
+					<thead>
+						<tr><th>Backup</th><th>Made</th><th>Size</th><th></th></tr>
+					</thead>
+					<tbody>
+						{#if backups.running}
+							<tr><td colspan="4" class="muted">A backup is being written…</td></tr>
+						{/if}
+						{#each backups.backups as backup (backup.name)}
+							<tr>
+								<td>
+									<code>{backup.name}</code>
+									<div class="muted small">{backup.kind}</div>
+								</td>
+								<td>{formatDate(backup.created)}</td>
+								<td>{formatBytes(backup.size)}</td>
+								<td class="actions">
+									<a
+										class="button secondary"
+										href={`/api/v1/backups/${encodeURIComponent(backup.name)}`}
+										download={backup.name}
+									>
+										Download
+									</a>
+									<button class="danger" onclick={() => deleteBackup(backup)}>
+										Delete
+									</button>
+								</td>
+							</tr>
+						{:else}
+							<tr><td colspan="4" class="muted">No backups yet.</td></tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+			<button onclick={createBackup}>Back up now</button>
+
+			{#if schedule}
+				<h3>Scheduled backups</h3>
+				<form class="stack" onsubmit={saveSchedule}>
+					<label class="inline">
+						<input type="checkbox" bind:checked={schedule.enabled} />
+						Make backups automatically
+					</label>
+					<div class="row">
+						<label>
+							Every
+							<select bind:value={schedule.frequency} disabled={!schedule.enabled}>
+								<option value="daily">day</option>
+								<option value="weekly">week</option>
+							</select>
+						</label>
+						{#if schedule.frequency === 'weekly'}
+							<label>
+								on
+								<select bind:value={schedule.weekday} disabled={!schedule.enabled}>
+									{#each WEEKDAYS as day, index (day)}
+										<option value={index}>{day}</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
+						<label>
+							at
+							<input
+								type="time"
+								bind:value={schedule.time}
+								required
+								disabled={!schedule.enabled}
+							/>
+						</label>
+						<label>
+							time zone
+							<select bind:value={schedule.timezone} disabled={!schedule.enabled}>
+								{#if !timezones.includes(schedule.timezone)}
+									<option value={schedule.timezone}>{schedule.timezone}</option>
+								{/if}
+								{#each timezones as zone (zone)}
+									<option value={zone}>{zone}</option>
+								{/each}
+							</select>
+						</label>
+					</div>
+					<label>
+						Keep the newest
+						<input
+							type="number"
+							min="1"
+							max="1000"
+							bind:value={schedule.keep}
+							required
+							disabled={!schedule.enabled}
+						/>
+						scheduled backups; older ones are deleted.
+					</label>
+					<div><button>Save schedule</button></div>
+				</form>
+			{/if}
+		</section>
 	{/if}
 </main>
 
@@ -460,8 +644,15 @@
 		gap: 0.4rem;
 		flex-wrap: wrap;
 	}
-	.actions button {
+	.actions button,
+	.actions .button {
 		padding: 0.2rem 0.6rem;
+	}
+	a.button {
+		border: 1px solid var(--accent);
+		border-radius: 4px;
+		background: white;
+		text-decoration: none;
 	}
 	label.inline {
 		display: inline-flex !important;
