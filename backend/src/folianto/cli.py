@@ -1,10 +1,15 @@
-"""Command-line entry point: ``folianto serve | migrate | worker | mcp --stdio | openapi``."""
+"""Command-line entry point: ``folianto serve | migrate | worker | backup | restore | mcp``, ...
+
+Run ``folianto --help`` for the full list of commands.
+"""
 
 import argparse
 import asyncio
 import json
+import logging
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -12,8 +17,11 @@ from alembic import command
 from alembic.config import Config
 
 from folianto import __version__
+from folianto.backups import BackupError, BackupNotFoundError
 from folianto.config import Settings, get_settings
 from folianto.logs import configure_logging
+
+log = logging.getLogger(__name__)
 
 
 def uvicorn_options(settings: Settings) -> dict[str, Any]:
@@ -65,6 +73,20 @@ def worker(settings: Settings) -> None:
     asyncio.run(jobs.run_worker())
 
 
+def backup(settings: Settings) -> None:
+    """Make a backup of the database now, in the backup directory."""
+    from folianto import backups
+
+    asyncio.run(backups.create_backup(settings, "manual"))
+
+
+def restore(settings: Settings, file: Path) -> None:
+    """Replace the database contents with a backup (stop server and worker first)."""
+    from folianto import backups
+
+    asyncio.run(backups.restore_backup(settings, file))
+
+
 def openapi(settings: Settings) -> None:
     """Print the OpenAPI schema as JSON (used to generate the frontend types)."""
     from folianto.app import create_app
@@ -86,13 +108,25 @@ COMMANDS = {
     "worker": worker,
     "mcp": mcp,
     "openapi": openapi,
+    "backup": backup,
 }
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="folianto", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("command", choices=sorted(COMMANDS))
+    parser.add_argument("command", choices=sorted([*COMMANDS, "restore"]))
+    parser.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        help="restore: the backup file, a name in the backup directory or a path",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="restore: confirm that the current database contents are to be replaced",
+    )
     parser.add_argument(
         "--stdio",
         action="store_true",
@@ -104,8 +138,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse ``argv`` and run the chosen command."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "restore" and (args.file is None or not args.yes):
+        parser.error("restore needs a backup file and --yes (it replaces the database contents)")
     settings = get_settings()
     configure_logging(settings)
-    COMMANDS[args.command](settings)
+    try:
+        if args.command == "restore":
+            restore(settings, resolve_backup(settings, args.file))
+        else:
+            COMMANDS[args.command](settings)
+    except BackupError as error:
+        log.error("%s failed: %s", args.command, error)
+        return 1
     return 0
+
+
+def resolve_backup(settings: Settings, file: Path) -> Path:
+    """A bare file name refers to the backup directory, anything else is a path."""
+    path = settings.backup_dir / file if file.parent == Path() and not file.exists() else file
+    if not path.is_file():
+        raise BackupNotFoundError(f"no backup file {path}")
+    return path

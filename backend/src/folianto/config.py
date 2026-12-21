@@ -1,11 +1,20 @@
-"""Application settings, read from environment variables prefixed with ``FOLIANTO_``."""
+"""Application settings, read from environment variables prefixed with ``FOLIANTO_``.
 
+Settings come, in order of precedence, from the environment, from ``.env`` in the working
+directory and from the configuration file ``/etc/folianto/folianto.env`` (or the file named by
+``FOLIANTO_CONFIG_FILE``). Files that do not exist or cannot be read are skipped.
+"""
+
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_CONFIG_FILE = Path("/etc/folianto/folianto.env")
+DEFAULT_BACKUP_DIR = Path("/var/backups/folianto")
 
 
 class Settings(BaseSettings):
@@ -20,7 +29,7 @@ class Settings(BaseSettings):
     tls_key: Path | None = None
     # Serve HTTPS with a certificate that Folianto creates and renews itself.
     tls_self_signed: bool = False
-    tls_dir: Path | None = None  # default: the state directory, see folianto.tls
+    tls_dir: Path | None = None  # default: <data directory>/tls
     tls_hostnames: list[str] = []  # default: this machine's names and loopback addresses
     static_dir: Path | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -38,6 +47,14 @@ class Settings(BaseSettings):
     embedding_max_chars: int = 4000  # text per page sent to the model
     cookie_secure: bool = False
     scan_interval_minutes: int = 60
+
+    # Folianto's own files (e.g. the self-signed certificate). Default: the systemd state
+    # directory ($STATE_DIRECTORY, /var/lib/folianto), else ~/.local/state/folianto.
+    data_dir: Path | None = None
+    # Database backups are written here. Their schedule is set in the web interface.
+    backup_dir: Path = DEFAULT_BACKUP_DIR
+    pg_dump: str = "pg_dump"
+    pg_restore: str = "pg_restore"
 
     # Public base URL (e.g. https://folianto.example.org), used in OAuth metadata. Without it
     # the URL of the incoming request is used.
@@ -81,12 +98,28 @@ class Settings(BaseSettings):
         return self.tls_cert is not None or self.tls_self_signed
 
     @property
+    def state_dir(self) -> Path:
+        """The data directory: ``FOLIANTO_DATA_DIR``, ``$STATE_DIRECTORY`` (systemd) or
+        ``~/.local/state/folianto``."""
+        if self.data_dir is not None:
+            return self.data_dir
+        state = os.environ.get("STATE_DIRECTORY")
+        # systemd may pass several colon-separated directories; the first is ours.
+        return Path(state.split(":")[0]) if state else Path.home() / ".local/state/folianto"
+
+    @property
     def libpq_dsn(self) -> str:
         """The database URL without the SQLAlchemy driver suffix, as libpq expects it."""
         return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
+def config_files() -> tuple[Path, ...]:
+    """The readable configuration files, lowest precedence first."""
+    candidates = [Path(os.environ.get("FOLIANTO_CONFIG_FILE", DEFAULT_CONFIG_FILE)), Path(".env")]
+    return tuple(path for path in candidates if path.is_file() and os.access(path, os.R_OK))
+
+
 @lru_cache
 def get_settings() -> Settings:
     """Return the process-wide settings (cached)."""
-    return Settings()
+    return Settings(_env_file=config_files())
