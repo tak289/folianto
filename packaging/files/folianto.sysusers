@@ -1,0 +1,2 @@
+# System user for the Folianto services. See sysusers.d(5).
+u folianto - "Folianto document library server" /var/lib/folianto

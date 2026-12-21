@@ -1,0 +1,116 @@
+"""Users, groups, login sessions and the first-run setup."""
+
+import logging
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from folianto.models import AppState, Group, Session, User
+from folianto.security import hash_password, new_session_token, token_hash, verify_password
+
+log = logging.getLogger(__name__)
+
+SETUP_KEY = "setup_completed"
+
+
+class AccountError(Exception):
+    """A request that conflicts with existing accounts (duplicate name, setup done, ...)."""
+
+
+async def setup_completed(db: AsyncSession) -> bool:
+    """Return True once the first administrator has been created."""
+    return await db.get(AppState, SETUP_KEY) is not None
+
+
+async def complete_setup(db: AsyncSession, username: str, password: str, display_name: str) -> User:
+    """Create the first administrator and lock the setup. Fails if setup is already done."""
+    if await setup_completed(db):
+        raise AccountError("setup has already been completed")
+    user = await create_user(db, username, password, display_name, is_admin=True)
+    db.add(AppState(key=SETUP_KEY, value=datetime.now(UTC).isoformat()))
+    await db.flush()
+    log.info("setup completed", extra={"admin": username})
+    return user
+
+
+async def create_user(
+    db: AsyncSession,
+    username: str,
+    password: str,
+    display_name: str = "",
+    *,
+    is_admin: bool = False,
+    groups: list[Group] | None = None,
+) -> User:
+    """Create a user. Usernames are unique (case-insensitive) and stored in lower case."""
+    username = username.strip().lower()
+    if await user_by_name(db, username) is not None:
+        raise AccountError(f"user {username!r} already exists")
+    user = User(
+        username=username,
+        display_name=display_name or username,
+        password_hash=hash_password(password),
+        is_admin=is_admin,
+        is_active=True,
+        groups=groups or [],
+    )
+    db.add(user)
+    await db.flush()
+    log.info("user created", extra={"user": username, "admin": is_admin})
+    return user
+
+
+async def user_by_name(db: AsyncSession, username: str) -> User | None:
+    return await db.scalar(select(User).where(User.username == username.strip().lower()))
+
+
+async def set_password(db: AsyncSession, user: User, password: str) -> None:
+    """Change a user's password and end all of their sessions."""
+    user.password_hash = hash_password(password)
+    await db.execute(delete(Session).where(Session.user_id == user.id))
+    await db.flush()
+    log.info("password changed", extra={"user": user.username})
+
+
+async def authenticate(db: AsyncSession, username: str, password: str) -> User | None:
+    """Return the active user with these credentials, or None."""
+    user = await user_by_name(db, username)
+    if user is None or not user.is_active or not verify_password(user.password_hash, password):
+        log.warning("login failed", extra={"user": username})
+        return None
+    return user
+
+
+async def start_session(db: AsyncSession, user: User, days: int) -> str:
+    """Create a session for ``user`` and return its token (for the cookie)."""
+    token = new_session_token()
+    db.add(
+        Session(
+            token_hash=token_hash(token),
+            user_id=user.id,
+            expires_at=datetime.now(UTC) + timedelta(days=days),
+        )
+    )
+    await db.flush()
+    log.info("login", extra={"user": user.username})
+    return token
+
+
+async def session_user(db: AsyncSession, token: str) -> User | None:
+    """Return the active user of a valid, unexpired session token, or None."""
+    session = await db.get(Session, token_hash(token))
+    if session is None or session.expires_at <= datetime.now(UTC) or not session.user.is_active:
+        return None
+    return session.user
+
+
+async def end_session(db: AsyncSession, token: str) -> None:
+    await db.execute(delete(Session).where(Session.token_hash == token_hash(token)))
+    await db.flush()
+
+
+async def purge_expired_sessions(db: AsyncSession) -> int:
+    """Delete expired sessions and return how many there were."""
+    result = await db.execute(delete(Session).where(Session.expires_at <= datetime.now(UTC)))
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]

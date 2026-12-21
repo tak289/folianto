@@ -1,0 +1,51 @@
+site_name: Folianto
+site_description: Self-hosted, read-only library server for PDF documents, with full-text search and an MCP server for agents.
+repo_url: https://github.com/tak289/folianto
+repo_name: tak289/folianto
+edit_uri: edit/main/docs/
+copyright: Folianto is licensed under the AGPL-3.0-or-later.
+
+docs_dir: docs
+site_dir: site
+
+nav:
+  - Overview: index.md
+  - Connecting agents (MCP): agents.md
+  - Architecture: architecture.md
+  - API reference: api.md
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.footer
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+plugins:
+  - search
+  - swagger-ui-tag
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  links:
+    not_found: warn
+    absolute_links: warn
+    unrecognized_links: warn

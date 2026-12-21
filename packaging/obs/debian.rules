@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+# The source is the installed file tree of a release (see folianto.spec); it bundles its own
+# Python runtime, so there is nothing to build, strip or scan for library dependencies.
+
+%:
+	dh $@
+
+override_dh_auto_build override_dh_auto_test override_dh_strip override_dh_shlibdeps \
+override_dh_dwz override_dh_makeshlibs override_dh_python3:
+
+override_dh_auto_install:
+	install -d debian/folianto
+	cp -a etc usr debian/folianto/
+	rm -rf debian/folianto/usr/share/licenses
+
+override_dh_fixperms:
+	dh_fixperms
+	chmod 0600 debian/folianto/etc/folianto/folianto.env
+
+override_dh_installsystemd:
+	dh_installsystemd --no-start folianto.service folianto-worker.service

@@ -1,0 +1,18 @@
+Source: folianto
+Section: web
+Priority: optional
+Maintainer: tak289 <50550259+tak289@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/tak289/folianto
+Rules-Requires-Root: no
+
+Package: folianto
+Architecture: amd64
+Depends: libc6 (>= 2.28), adduser, ${misc:Depends}
+Recommends: postgresql (>= 16), tesseract-ocr, tesseract-ocr-deu
+Description: Self-hosted web library server for documents
+ Folianto indexes PDF documents from folders, makes them searchable with full-text search
+ and serves them in the browser with per-library access control. Library folders are only
+ read; extracted text is stored in PostgreSQL. All features are available through a versioned
+ HTTP API, and an MCP server lets AI agents search and read the documents.

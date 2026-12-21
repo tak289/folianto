@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers folianto.conf 2>/dev/null || adduser --system --group --home /var/lib/folianto \
+        --no-create-home --gecos "Folianto document library server" folianto
+    systemd-tmpfiles --create folianto.conf 2>/dev/null || true
+fi
+#DEBHELPER#

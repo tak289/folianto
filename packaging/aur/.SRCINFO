@@ -1,0 +1,24 @@
+pkgbase = folianto-bin
+	pkgdesc = Self-hosted web library server for documents
+	pkgver = 0.9.0
+	pkgrel = 1
+	url = https://github.com/tak289/folianto
+	install = folianto.install
+	arch = x86_64
+	license = AGPL-3.0-or-later
+	depends = glibc
+	optdepends = postgresql: database server, unless an external one is used
+	optdepends = tesseract: OCR of scanned documents
+	optdepends = tesseract-data-deu: OCR of German text
+	optdepends = tesseract-data-eng: OCR of English text
+	optdepends = pgvector: semantic search
+	provides = folianto
+	conflicts = folianto
+	noextract = folianto-0.9.0-linux-x86_64.tar.gz
+	options = !strip
+	options = !debug
+	backup = etc/folianto/folianto.env
+	source = https://github.com/tak289/folianto/releases/download/v0.9.0/folianto-0.9.0-linux-x86_64.tar.gz
+	sha256sums = SKIP
+
+pkgname = folianto-bin

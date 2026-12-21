@@ -1,0 +1,78 @@
+"""Who is making a request: a browser session, a personal access token or an external token.
+
+The same rules apply wherever a request comes from (REST API, MCP over HTTP or stdio): a
+principal reads exactly the libraries its user may read. Bearer tokens (personal or external)
+only carry read access; administration needs a browser session.
+"""
+
+import logging
+import secrets
+from dataclasses import dataclass
+from typing import Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from folianto import accounts, tokens
+from folianto.config import Settings
+from folianto.models import User
+from folianto.oauth import OAuthError, OAuthValidator
+
+log = logging.getLogger(__name__)
+
+Method = Literal["session", "token", "oauth"]
+
+
+@dataclass(frozen=True)
+class Principal:
+    user: User
+    method: Method
+    scopes: frozenset[str]
+
+    def allows(self, scope: str) -> bool:
+        """Sessions may do everything their user may; tokens only what their scopes allow."""
+        return self.method == "session" or scope in self.scopes
+
+
+class AuthError(Exception):
+    """A Bearer token was rejected. ``error`` is the RFC 6750 error code."""
+
+    def __init__(self, message: str, error: str = "invalid_token") -> None:
+        super().__init__(message)
+        self.error = error
+
+
+def bearer_token(authorization: str | None) -> str | None:
+    """The token of an ``Authorization: Bearer <token>`` header, or None."""
+    if not authorization:
+        return None
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        return None
+    return value.strip()
+
+
+async def bearer_principal(
+    db: AsyncSession, token: str, settings: Settings, validator: OAuthValidator | None
+) -> Principal:
+    """Resolve a Bearer token to a principal, or raise :class:`AuthError`."""
+    if tokens.is_personal_token(token):
+        api_token = await tokens.authenticate_token(db, token)
+        if api_token is None:
+            raise AuthError("unknown, expired or revoked token")
+        return Principal(api_token.user, "token", frozenset(api_token.scopes))
+    if validator is None:
+        raise AuthError("unknown token")
+    try:
+        identity = await validator.validate(token)
+    except OAuthError as error:
+        raise AuthError(str(error), error.error) from error
+    user = await accounts.user_by_name(db, identity.username)
+    if user is None and settings.oauth_auto_provision:
+        # The user logs in through the identity provider only; the local password is unusable.
+        user = await accounts.create_user(
+            db, identity.username, secrets.token_urlsafe(32), identity.username
+        )
+        log.info("user provisioned from identity provider", extra={"user": identity.username})
+    if user is None or not user.is_active:
+        raise AuthError(f"no active Folianto user {identity.username!r}")
+    return Principal(user, "oauth", identity.scopes | {tokens.SCOPE_DOCUMENTS_READ})

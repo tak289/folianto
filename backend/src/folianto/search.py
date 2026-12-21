@@ -1,0 +1,217 @@
+"""Search over the extracted page text: full-text, semantic (by meaning) and both combined."""
+
+import logging
+import re
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from folianto import semantic
+from folianto.semantic import Embedder, SemanticSearchError
+
+log = logging.getLogger(__name__)
+
+# Markers around highlighted words in snippets. Control characters cannot occur in the
+# extracted text, so clients can escape the snippet and then turn the markers into markup.
+HIGHLIGHT_START = "\x02"
+HIGHLIGHT_END = "\x03"
+
+_LEADERS = re.compile(r"(?:\s*[.·…_-]){4,}")
+
+
+def tidy_snippet(snippet: str) -> str:
+    """Put a snippet on one line and shorten dot leaders (tables of contents)."""
+    return " ".join(_LEADERS.sub(" … ", snippet).split())
+
+
+# Pages match if the query matches in the document's language configuration or, for words the
+# language-specific stemming does not handle (names, model numbers), in the "simple" one.
+SEARCH_SQL = text(
+    """
+    WITH hits AS (
+        SELECT p.document_id, p.number, d.search_config,
+               ts_rank_cd(p.tsv, websearch_to_tsquery(CAST(d.search_config AS regconfig), :query))
+               + ts_rank_cd(p.simple_tsv, websearch_to_tsquery('simple', :query)) AS rank
+        FROM pages p
+        JOIN documents d ON d.id = p.document_id
+        JOIN library_folders f ON f.id = d.folder_id
+        WHERE f.library_id = ANY(:library_ids)
+          AND (CAST(:document_id AS integer) IS NULL OR d.id = CAST(:document_id AS integer))
+          AND (CAST(:language AS text) IS NULL OR d.language = CAST(:language AS text))
+          AND (p.tsv @@ websearch_to_tsquery(CAST(d.search_config AS regconfig), :query)
+               OR p.simple_tsv @@ websearch_to_tsquery('simple', :query))
+        ORDER BY rank DESC, p.document_id, p.number
+        LIMIT :limit OFFSET :offset
+    )
+    SELECT hits.document_id, hits.number, hits.rank,
+           ts_headline(CAST(hits.search_config AS regconfig), p.text,
+                       websearch_to_tsquery(CAST(hits.search_config AS regconfig), :query)
+                       || websearch_to_tsquery('simple', :query),
+                       :headline_options) AS snippet
+    FROM hits
+    JOIN pages p ON p.document_id = hits.document_id AND p.number = hits.number
+    ORDER BY hits.rank DESC, hits.document_id, hits.number
+    """
+)
+
+HEADLINE_OPTIONS = (
+    f"StartSel={HIGHLIGHT_START}, StopSel={HIGHLIGHT_END}, "
+    'MaxWords=35, MinWords=15, MaxFragments=2, FragmentDelimiter=" … "'
+)
+
+
+@dataclass(frozen=True)
+class PageHit:
+    document_id: int
+    page: int
+    rank: float
+    snippet: str
+    # How the page was found: "text" (its words), "semantic" (its meaning) or "both".
+    match: str = "text"
+
+
+class SearchMode(StrEnum):
+    TEXT = "text"
+    SEMANTIC = "semantic"
+    HYBRID = "hybrid"
+
+
+# Reciprocal rank fusion: score = sum of 1 / (RRF_K + rank) over the full-text and semantic
+# rankings. Each ranking contributes at least CANDIDATES pages.
+RRF_K = 60
+CANDIDATES = 100
+
+
+async def search_pages(
+    db: AsyncSession,
+    query: str,
+    library_ids: list[int],
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    document_id: int | None = None,
+    language: str | None = None,
+) -> list[PageHit]:
+    """Return the best-matching pages in the given libraries, best first.
+
+    ``document_id`` restricts the search to one document, ``language`` (ISO 639-1 code) to
+    documents in that language.
+    """
+    if not query.strip() or not library_ids:
+        return []
+    rows = await db.execute(
+        SEARCH_SQL,
+        {
+            "query": query,
+            "library_ids": library_ids,
+            "headline_options": HEADLINE_OPTIONS,
+            "limit": limit,
+            "offset": offset,
+            "document_id": document_id,
+            "language": language,
+        },
+    )
+    hits = [
+        PageHit(
+            document_id=row.document_id,
+            page=row.number,
+            rank=float(row.rank),
+            snippet=tidy_snippet(row.snippet),
+        )
+        for row in rows
+    ]
+    log.debug("search", extra={"query": query, "hits": len(hits), "libraries": library_ids})
+    return hits
+
+
+def fuse(textual: list[PageHit], similar: list[semantic.SimilarPage]) -> list[PageHit]:
+    """Combine the full-text and semantic rankings by reciprocal rank fusion."""
+    scores: dict[tuple[int, int], float] = {}
+    hits: dict[tuple[int, int], PageHit] = {}
+    for rank, hit in enumerate(textual, start=1):
+        key = (hit.document_id, hit.page)
+        scores[key] = 1 / (RRF_K + rank)
+        hits[key] = hit
+    for rank, page in enumerate(similar, start=1):
+        key = (page.document_id, page.page)
+        scores[key] = scores.get(key, 0.0) + 1 / (RRF_K + rank)
+        if key in hits:
+            hits[key] = replace(hits[key], match="both")
+        else:
+            hits[key] = PageHit(page.document_id, page.page, 0.0, page.snippet, "semantic")
+    ordered = sorted(scores, key=lambda key: (-scores[key], key))
+    return [replace(hits[key], rank=scores[key]) for key in ordered]
+
+
+async def find_pages(
+    db: AsyncSession,
+    query: str,
+    library_ids: list[int],
+    *,
+    mode: SearchMode | None = None,
+    embedder: Embedder | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    document_id: int | None = None,
+    language: str | None = None,
+) -> list[PageHit]:
+    """Search pages by their words, their meaning, or both (``mode``), best first.
+
+    Without a mode, both are combined when semantic search is configured (``embedder``) and
+    full-text search is used otherwise. Raises SemanticSearchError if a semantic mode is
+    requested but not available; a hybrid search falls back to full text if the embedding
+    service fails.
+    """
+    available = embedder is not None and await semantic.ready(db)
+    if mode is None:
+        mode = SearchMode.HYBRID if available else SearchMode.TEXT
+    if mode is SearchMode.TEXT:
+        return await search_pages(
+            db,
+            query,
+            library_ids,
+            limit=limit,
+            offset=offset,
+            document_id=document_id,
+            language=language,
+        )
+    if not available or embedder is None:
+        raise SemanticSearchError("semantic search is not configured")
+    if not query.strip() or not library_ids:
+        return []
+    wanted = offset + limit
+    try:
+        [vector] = await embedder.embed([query])
+    except SemanticSearchError:
+        if mode is SearchMode.SEMANTIC:
+            raise
+        log.warning("embedding the query failed, using full-text search", exc_info=True)
+        return await search_pages(
+            db,
+            query,
+            library_ids,
+            limit=limit,
+            offset=offset,
+            document_id=document_id,
+            language=language,
+        )
+    if mode is SearchMode.SEMANTIC:
+        similar = await semantic.similar_pages(
+            db, vector, library_ids, limit=wanted, document_id=document_id, language=language
+        )
+        return [
+            PageHit(p.document_id, p.page, p.similarity, p.snippet, "semantic")
+            for p in similar[offset:]
+        ]
+    candidates = max(wanted, CANDIDATES)
+    textual = await search_pages(
+        db, query, library_ids, limit=candidates, document_id=document_id, language=language
+    )
+    similar = await semantic.similar_pages(
+        db, vector, library_ids, limit=candidates, document_id=document_id, language=language
+    )
+    hits = fuse(textual, similar)[offset:wanted]
+    log.debug("hybrid search", extra={"query": query, "hits": len(hits)})
+    return hits

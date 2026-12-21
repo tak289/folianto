@@ -1,0 +1,5 @@
+#!/bin/sh
+# Folianto command-line entry point. Runs the application with its bundled Python runtime.
+: "${FOLIANTO_STATIC_DIR:=/usr/share/folianto/static}"
+export FOLIANTO_STATIC_DIR
+exec /usr/lib/folianto/python/bin/python3 -I -m folianto "$@"

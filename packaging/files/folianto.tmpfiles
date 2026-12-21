@@ -1,0 +1,2 @@
+# State directory for Folianto. See tmpfiles.d(5).
+d /var/lib/folianto 0750 folianto folianto -

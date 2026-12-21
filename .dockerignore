@@ -1,0 +1,14 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+frontend/build
+frontend/.svelte-kit
+deploy/.env
+deploy/sample-library
+.git
+.run
+.cache

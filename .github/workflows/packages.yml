@@ -1,0 +1,107 @@
+name: Packages
+
+# Builds and tests the deb, rpm and Arch Linux packages and the container image. Runs on
+# pull requests that touch packaging; for a release (called from release.yml) it attaches
+# the packages to the GitHub release and pushes the image to the GitHub Container Registry.
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - deploy/**
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - frontend/package.json
+      - frontend/package-lock.json
+      - .github/workflows/packages.yml
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release-tag:
+        description: Tag of the release to publish to.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.event.pull_request.number || inputs.release-tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NFPM_VERSION: 2.49.2
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release-tag || github.ref }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install nFPM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$NFPM_VERSION" --repo goreleaser/nfpm \
+            --pattern "nfpm_${NFPM_VERSION}_amd64.deb" --dir "$RUNNER_TEMP"
+          sudo dpkg -i "$RUNNER_TEMP/nfpm_${NFPM_VERSION}_amd64.deb"
+      - run: make packages
+      - name: Test the packages in Debian, openSUSE and Arch Linux containers
+        run: make test-packages
+        env:
+          CONTAINER_ENGINE: docker
+      # Packages are large; keep them only for manual runs (releases get them as assets).
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: packages
+          path: dist/folianto*
+          retention-days: 3
+      - name: Attach the packages to the release
+        if: inputs.release-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release-tag }}" dist/folianto* --clobber
+
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release-tag || github.ref }}
+      - uses: docker/setup-buildx-action@v4
+      - if: inputs.release-tag
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.release-tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release-tag }}
+            type=ref,event=pr
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: ${{ inputs.release-tag != '' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

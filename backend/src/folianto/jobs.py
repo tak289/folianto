@@ -1,0 +1,196 @@
+"""Background jobs, run by ``folianto worker`` through the Procrastinate queue in PostgreSQL."""
+
+import logging
+
+import procrastinate
+from sqlalchemy import select
+
+from folianto import accounts, ocr, semantic
+from folianto.config import get_settings
+from folianto.db import session_scope
+from folianto.indexing import index_document
+from folianto.models import Document, Library
+from folianto.scanner import scan_folder
+
+log = logging.getLogger(__name__)
+
+app = procrastinate.App(
+    connector=procrastinate.PsycopgConnector(conninfo=get_settings().libpq_dsn),
+)
+
+
+def scan_cron(minutes: int) -> str:
+    """Return the cron expression for scanning every ``minutes`` minutes (at most hourly)."""
+    if minutes >= 60:
+        return "0 * * * *"
+    return f"*/{max(minutes, 1)} * * * *"
+
+
+@app.task(name="folianto.scan_library", queue="scan")
+async def scan_library(library_id: int) -> int:
+    """Scan all folders of a library and queue the new and changed documents for indexing."""
+    async with session_scope() as db:
+        library = await db.get(Library, library_id)
+        if library is None:
+            log.warning("library not found", extra={"library": library_id})
+            return 0
+        to_index: list[int] = []
+        for folder in library.folders:
+            to_index += (await scan_folder(db, folder)).to_index
+    for document_id in to_index:
+        await defer_indexing(document_id)
+    log.info("library scanned", extra={"library": library.name, "queued": len(to_index)})
+    return len(to_index)
+
+
+async def defer_indexing(document_id: int) -> None:
+    """Queue a document for indexing unless it is already waiting."""
+    try:
+        await index.configure(queueing_lock=f"index-{document_id}").defer_async(
+            document_id=document_id
+        )
+    except procrastinate.exceptions.AlreadyEnqueued:
+        log.debug("already queued", extra={"document": document_id})
+
+
+@app.task(name="folianto.index_document", queue="index")
+async def index(document_id: int) -> None:
+    """Extract and index one document."""
+    async with session_scope() as db:
+        document = await db.get(Document, document_id)
+        if document is None:
+            log.info("document no longer exists", extra={"document": document_id})
+            return
+        await index_document(db, document)
+        needs_ocr = ocr.pending(document)
+    if needs_ocr and ocr.available(get_settings()):
+        await defer_ocr(document_id)
+    await defer_embedding_if_enabled(document_id)
+
+
+async def defer_ocr(document_id: int) -> None:
+    """Queue a scanned document for OCR unless it is already waiting."""
+    try:
+        await ocr_task.configure(queueing_lock=f"ocr-{document_id}").defer_async(
+            document_id=document_id
+        )
+    except procrastinate.exceptions.AlreadyEnqueued:
+        log.debug("OCR already queued", extra={"document": document_id})
+
+
+@app.task(name="folianto.ocr_document", queue="ocr")
+async def ocr_task(document_id: int) -> None:
+    """Recognise the text of one scanned document."""
+    async with session_scope() as db:
+        document = await db.get(Document, document_id)
+        if document is None:
+            log.info("document no longer exists", extra={"document": document_id})
+            return
+        recognised = await ocr.ocr_document(db, document, get_settings())
+    if recognised:
+        await defer_embedding_if_enabled(document_id)
+
+
+async def defer_embedding_if_enabled(document_id: int) -> None:
+    if semantic.embedder(get_settings()) is not None:
+        await defer_embedding(document_id)
+
+
+async def defer_embedding(document_id: int) -> None:
+    """Queue the embedding of a document's pages unless it is already waiting."""
+    try:
+        await embed_task.configure(queueing_lock=f"embed-{document_id}").defer_async(
+            document_id=document_id
+        )
+    except procrastinate.exceptions.AlreadyEnqueued:
+        log.debug("embedding already queued", extra={"document": document_id})
+
+
+@app.task(name="folianto.embed_document", queue="embed")
+async def embed_task(document_id: int) -> None:
+    """Compute the missing page embeddings of one document, for semantic search."""
+    settings = get_settings()
+    embedder = semantic.embedder(settings)
+    if embedder is None:
+        return
+    async with session_scope() as db:
+        if await db.get(Document, document_id) is None or not await semantic.ready(db):
+            log.info("nothing to embed", extra={"document": document_id})
+            return
+        await semantic.embed_document(db, document_id, embedder, settings.embedding_max_chars)
+
+
+async def prepare_semantic_search() -> bool:
+    """Create the embedding table for the configured model. False if switched off or failing."""
+    embedder = semantic.embedder(get_settings())
+    if embedder is None:
+        return False
+    try:
+        async with session_scope() as db:
+            dimensions = await semantic.ensure_schema(db, embedder)
+    except semantic.SemanticSearchError:
+        log.exception("semantic search is not available", extra={"model": embedder.model})
+        return False
+    log.info("semantic search ready", extra={"model": embedder.model, "dimensions": dimensions})
+    return True
+
+
+@app.periodic(cron=scan_cron(get_settings().scan_interval_minutes), periodic_id="scan_all")
+@app.task(name="folianto.scan_all", queue="scan")
+async def scan_all(timestamp: int) -> None:
+    """Periodically rescan every library and remove expired sessions."""
+    async with session_scope() as db:
+        library_ids = list((await db.scalars(select(Library.id))).all())
+        purged = await accounts.purge_expired_sessions(db)
+        waiting_for_ocr = await ocr.pending_ids(db) if ocr.available(get_settings()) else []
+        to_embed = (
+            await semantic.pending_document_ids(db)
+            if semantic.embedder(get_settings()) is not None and await semantic.ready(db)
+            else []
+        )
+    log.info(
+        "periodic scan",
+        extra={
+            "libraries": len(library_ids),
+            "expired_sessions": purged,
+            "ocr": len(waiting_for_ocr),
+            "embed": len(to_embed),
+        },
+    )
+    for library_id in library_ids:
+        await defer_scan(library_id)
+    for document_id in waiting_for_ocr:
+        await defer_ocr(document_id)
+    for document_id in to_embed:
+        await defer_embedding(document_id)
+
+
+async def defer_scan(library_id: int) -> bool:
+    """Queue a scan of a library. Returns False if one is already waiting."""
+    try:
+        await scan_library.configure(queueing_lock=f"scan-{library_id}").defer_async(
+            library_id=library_id
+        )
+    except procrastinate.exceptions.AlreadyEnqueued:
+        return False
+    return True
+
+
+async def ensure_schema() -> bool:
+    """Create the Procrastinate tables unless they exist. Return True if they were created."""
+    async with app.open_async():
+        exists = await app.connector.execute_query_one_async(
+            "SELECT to_regclass('procrastinate_jobs') IS NOT NULL AS exists"
+        )
+        if exists["exists"]:
+            return False
+        await app.schema_manager.apply_schema_async()
+        return True
+
+
+async def run_worker(concurrency: int = 2) -> None:
+    """Run the worker until cancelled."""
+    await prepare_semantic_search()
+    async with app.open_async():
+        log.info("worker started", extra={"concurrency": concurrency})
+        await app.run_worker_async(concurrency=concurrency, install_signal_handlers=True)

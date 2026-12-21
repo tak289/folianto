@@ -1,0 +1,42 @@
+[Unit]
+Description=Folianto background job worker
+Documentation=man:folianto(1)
+Wants=network-online.target
+After=network-online.target postgresql.service folianto.service
+
+[Service]
+Type=exec
+User=folianto
+Group=folianto
+EnvironmentFile=/etc/folianto/folianto.env
+WorkingDirectory=/var/lib/folianto
+ExecStart=/usr/bin/folianto worker
+Restart=on-failure
+RestartSec=5s
+
+# Hardening. The whole file system is read-only for the service, which guarantees that
+# documents in library folders are never modified.
+StateDirectory=folianto
+StateDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
