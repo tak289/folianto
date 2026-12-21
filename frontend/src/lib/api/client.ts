@@ -13,6 +13,9 @@ export type SearchHit = Schemas['SearchHit'];
 export type SystemInfo = Schemas['SystemInfo'];
 export type ApiToken = Schemas['TokenOut'];
 export type CreatedToken = Schemas['TokenCreated'];
+export type BackupOverview = Schemas['BackupOverview'];
+export type Backup = Schemas['BackupOut'];
+export type BackupSchedule = Schemas['BackupSchedule'];
 
 const log = getLogger('api');
 
