@@ -34,14 +34,22 @@ class Manual:
 
 MANUALS = [
     Manual(
-        "Arkham Horror Card Game Rulebook.pdf",
-        "https://images-cdn.fantasyflightgames.com/filer_public/0e/d0/"
-        "0ed09507-1705-47ed-a630-cd15885cabb0/ahc100_rulebook-web.pdf",
-        "df3d6915fc28c26c5a4fceadf70d4335ebf736325c2991dcb06ccda6809a4d07",
-        pages=48,
+        "CATAN Spielanleitung.pdf",
+        "https://www.catan.de/sites/default/files/2021-07/695217_catan_basisjubi25_manual_web_0.pdf",
+        "9af1ca3d41f0d79e3f19035456cc7e75c1962fa5aafced715f10b7ca98a55b23",
+        pages=7,
+        metadata_title="695217_CAT_BasisJubi25_Manual_INT_200313.indd",  # layout file
+        title="CATAN Spielanleitung",
+        language="de",
+    ),
+    Manual(
+        "CATAN_Almanach.pdf",
+        "https://www.catan.de/sites/default/files/2021-07/Catan_Basisspiel_Almanach.pdf",
+        "9d8d0607326f82ea7bfda11aafa5be65aaffe41f043ae996f6d72f30e92c049f",
+        pages=20,
         metadata_title=None,
-        title="Arkham Horror Card Game Rulebook",
-        language="en",
+        title="CATAN Almanach",
+        language="de",
     ),
     Manual(
         "Shure SM58 User Guide.pdf",
