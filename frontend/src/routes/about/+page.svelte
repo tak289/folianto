@@ -114,9 +114,9 @@
 		word-break: break-all;
 	}
 	.warn td {
-		background: #fff6e0;
+		background: var(--warn-bg);
 	}
 	.error td {
-		background: #fde8e8;
+		background: var(--error-bg);
 	}
 </style>

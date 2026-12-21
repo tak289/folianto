@@ -662,7 +662,7 @@
 	a.button {
 		border: 1px solid var(--accent);
 		border-radius: 4px;
-		background: white;
+		background: var(--surface);
 		text-decoration: none;
 	}
 	label.inline {
