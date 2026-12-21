@@ -10,8 +10,8 @@ By participating you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Bugs:** open an issue with the **Bug report** form.
 - **Features:** open an issue with the **Feature request** form to discuss the idea before
   writing code, so effort is not wasted.
-- **Security problems:** use the **Security report** form and follow [SECURITY.md](SECURITY.md):
-  describe the problem, but leave out exploit details and secrets.
+- **Security problems:** do not open an issue; report them privately as described in
+  [SECURITY.md](SECURITY.md).
 - Small fixes (typos, obvious bugs) can go straight to a pull request.
 
 ## Development setup
