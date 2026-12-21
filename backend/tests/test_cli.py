@@ -107,3 +107,51 @@ def test_main_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
         cli.main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out.strip() == f"folianto {__version__}"
+
+
+def test_backup_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = MagicMock()
+    monkeypatch.setattr("asyncio.run", run)
+    cli.backup(Settings())
+    coroutine = run.call_args.args[0]
+    assert coroutine.__name__ == "create_backup"
+    coroutine.close()
+
+
+def test_restore_needs_file_and_confirmation(capsys: pytest.CaptureFixture[str]) -> None:
+    for argv in (["restore"], ["restore", "x.dump"]):
+        with pytest.raises(SystemExit):
+            cli.main(argv)
+    assert "--yes" in capsys.readouterr().err
+
+
+def test_restore_a_backup_by_name_or_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    name = "folianto-20270101T000000Z-manual.dump"
+    (tmp_path / name).write_text("")
+    monkeypatch.setenv("FOLIANTO_BACKUP_DIR", str(tmp_path))
+    restored: list[Path] = []
+
+    async def fake_restore(settings: Settings, path: Path) -> None:
+        restored.append(path)
+
+    monkeypatch.setattr("folianto.backups.restore_backup", fake_restore)
+    assert cli.main(["restore", name, "--yes"]) == 0
+    assert cli.main(["restore", str(tmp_path / name), "--yes"]) == 0
+    assert restored == [tmp_path / name, tmp_path / name]
+
+
+def test_restore_reports_a_missing_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FOLIANTO_BACKUP_DIR", str(tmp_path))
+    assert cli.main(["restore", "missing.dump", "--yes"]) == 1
+    assert "restore failed: no backup file" in capsys.readouterr().err
+
+
+def test_failed_backup_exits_with_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FOLIANTO_BACKUP_DIR", str(tmp_path))
+    monkeypatch.setenv("FOLIANTO_PG_DUMP", str(tmp_path / "missing"))
+    assert cli.main(["backup"]) == 1
+    assert "backup failed: cannot run" in capsys.readouterr().err

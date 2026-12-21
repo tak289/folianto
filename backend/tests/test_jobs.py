@@ -5,7 +5,8 @@ from procrastinate import schema, testing
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import jobs, libraries
+from folianto import backups, jobs, libraries
+from folianto.config import get_settings
 from folianto.models import Document, DocumentStatus, Library
 from tests.helpers import GERMAN, make_pdf
 
@@ -118,3 +119,55 @@ async def test_defer_ocr_only_once(queue: testing.InMemoryConnector) -> None:
         await jobs.defer_ocr(4)
         await jobs.defer_ocr(4)
     assert [job["args"] for job in queue.jobs.values()] == [{"document_id": 4}]
+
+
+def test_backup_schedule_is_checked_every_five_minutes() -> None:
+    registered = jobs.app.periodic_registry.periodic_tasks
+    assert registered[("folianto.scheduled_backup", "backup_check")].cron == "*/5 * * * *"
+
+
+async def test_defer_backup_only_once(queue: testing.InMemoryConnector) -> None:
+    async with jobs.app.open_async():
+        assert await jobs.defer_backup() is True
+        assert await jobs.defer_backup() is False
+    [job] = queue.jobs.values()
+    assert job["task_name"] == "folianto.backup"
+
+
+DUMP = '#!/bin/sh\nfor a; do case $a in --file=*) echo PGDMP > "${a#--file=}";; esac; done\n'
+
+
+def fake_pg_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    program = tmp_path / "pg_dump"
+    program.write_text(DUMP)
+    program.chmod(0o755)
+    monkeypatch.setenv("FOLIANTO_PG_DUMP", str(program))
+    monkeypatch.setenv("FOLIANTO_BACKUP_DIR", str(tmp_path / "backups"))
+    get_settings.cache_clear()
+    return tmp_path / "backups"
+
+
+async def test_backup_task_makes_a_manual_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = fake_pg_dump(tmp_path, monkeypatch)
+    name = await jobs.backup_task()
+    assert [(b.name, b.kind) for b in backups.list_backups(directory)] == [(name, "manual")]
+
+
+async def test_scheduled_backup_only_when_switched_on_and_due(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = fake_pg_dump(tmp_path, monkeypatch)
+    assert await jobs.scheduled_backup(0) is None  # off by default
+    await backups.save_schedule(db, backups.Schedule(enabled=True, keep=1))
+    await db.commit()
+    directory.mkdir()
+    (directory / "folianto-20200101T000000Z-scheduled.dump").write_text("old")
+    (directory / "folianto-20200101T000000Z-manual.dump").write_text("kept")
+    name = await jobs.scheduled_backup(0)
+    assert [b.name for b in backups.list_backups(directory)] == [
+        name,
+        "folianto-20200101T000000Z-manual.dump",
+    ]
+    assert await jobs.scheduled_backup(0) is None  # already made for this day

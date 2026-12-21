@@ -33,10 +33,12 @@ def _clear_caches() -> None:
 
 @pytest.fixture(autouse=True)
 def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Ignore the developer's environment and .env file for every test."""
+    """Ignore the developer's environment, .env and configuration file for every test."""
     for name in list(os.environ):
         if name.startswith("FOLIANTO_") and name != "FOLIANTO_TEST_DATABASE_URL":
             monkeypatch.delenv(name)
+    monkeypatch.setenv("FOLIANTO_CONFIG_FILE", os.devnull + ".missing")
+    monkeypatch.delenv("STATE_DIRECTORY", raising=False)
     monkeypatch.chdir(os.path.dirname(__file__))
     _clear_caches()
     yield
