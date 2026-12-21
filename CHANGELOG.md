@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0](https://github.com/tak289/folianto/compare/v0.10.1...v0.11.0) (2026-12-21)
+
+
+### Features
+
+* log in with LDAP accounts and follow their LDAP groups ([#14](https://github.com/tak289/folianto/issues/14)) ([d0bbb71](https://github.com/tak289/folianto/commit/d0bbb71d7811f1d0830a57e8cc39ca2b40d55166))
+
+
+### Build and Packaging
+
+* **packaging:** read the OBS package version from the obs_scm metadata ([#15](https://github.com/tak289/folianto/issues/15)) ([1f32c19](https://github.com/tak289/folianto/commit/1f32c19533995545501e3c35fd8ee7bac4de671a))
+
 ## [0.10.1](https://github.com/tak289/folianto/compare/v0.10.0...v0.10.1) (2026-12-21)
 
 
