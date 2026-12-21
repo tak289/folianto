@@ -1,5 +1,6 @@
 site_name: Folianto
 site_description: Self-hosted, read-only library server for PDF documents, with full-text search and an MCP server for agents.
+site_url: https://tak289.github.io/folianto/
 repo_url: https://github.com/tak289/folianto
 repo_name: tak289/folianto
 edit_uri: edit/main/docs/
