@@ -1,0 +1,122 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { api, call, type SystemInfo } from '#lib/api/client.ts';
+	import {
+		clearEntries,
+		debugEnabled,
+		recentEntries,
+		setDebug,
+		subscribe,
+		type LogEntry
+	} from '#lib/logger.ts';
+
+	let info = $state<SystemInfo | null>(null);
+	let infoError = $state('');
+	let debug = $state(debugEnabled());
+	let entries = $state<LogEntry[]>([...recentEntries()]);
+
+	const unsubscribe = subscribe((all) => (entries = [...all]));
+	onDestroy(unsubscribe);
+
+	call(api.GET('/api/v1/info'))
+		.then((data) => (info = data))
+		.catch(
+			(cause: unknown) => (infoError = cause instanceof Error ? cause.message : String(cause))
+		);
+
+	function toggleDebug(): void {
+		setDebug(debug, localStorage);
+	}
+
+	function report(): string {
+		const lines = [
+			`Folianto ${info?.version ?? '?'} – ${info?.database ?? infoError}`,
+			`Browser: ${navigator.userAgent}`,
+			`Page: ${location.href}`,
+			'',
+			...entries.map(
+				(e) =>
+					`${e.time.toISOString()} ${e.level.toUpperCase()} ${e.logger}: ${e.message}` +
+					(e.data === undefined ? '' : ` ${JSON.stringify(e.data)}`)
+			)
+		];
+		return lines.join('\n');
+	}
+
+	async function copy(): Promise<void> {
+		await navigator.clipboard.writeText(report());
+	}
+</script>
+
+<main>
+	<h1>About Folianto</h1>
+	<p>
+		A self-hosted library server for PDF documents. Free software under the GNU Affero General
+		Public License, version 3 or later.
+	</p>
+	<dl>
+		<dt>Version</dt>
+		<dd>{info?.version ?? '…'}</dd>
+		<dt>Server</dt>
+		<dd>{info ? `reachable, ${info.database}` : infoError || '…'}</dd>
+		{#if info}
+			<dt>Documents</dt>
+			<dd>{info.documents} ({info.documents_pending} waiting to be indexed)</dd>
+		{/if}
+		<dt>API</dt>
+		<dd><a href="/api/docs" rel="external">Interactive API documentation</a></dd>
+	</dl>
+
+	<h2>Debug information</h2>
+	<p>
+		<label>
+			<input type="checkbox" bind:checked={debug} onchange={toggleDebug} />
+			Record debug messages (also with <code>?debug=1</code> in the address)
+		</label>
+	</p>
+	<p>
+		<button class="secondary" onclick={copy}>Copy report</button>
+		<button class="secondary" onclick={clearEntries}>Clear</button>
+	</p>
+	<table class="log">
+		<thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead>
+		<tbody>
+			{#each entries.toReversed() as entry, i (i)}
+				<tr class={entry.level}>
+					<td>{entry.time.toLocaleTimeString()}</td>
+					<td>{entry.level}</td>
+					<td>{entry.logger}</td>
+					<td>
+						{entry.message}
+						{#if entry.data !== undefined}<code>{JSON.stringify(entry.data)}</code>{/if}
+					</td>
+				</tr>
+			{:else}
+				<tr><td colspan="4" class="muted">No messages yet.</td></tr>
+			{/each}
+		</tbody>
+	</table>
+</main>
+
+<style>
+	dt {
+		font-weight: 600;
+	}
+	dd {
+		margin: 0 0 0.5rem;
+	}
+	.log {
+		font-size: 0.85rem;
+	}
+	.log code {
+		display: block;
+		color: var(--muted);
+		word-break: break-all;
+	}
+	.warn td {
+		background: #fff6e0;
+	}
+	.error td {
+		background: #fde8e8;
+	}
+</style>

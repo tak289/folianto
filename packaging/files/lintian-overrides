@@ -1,0 +1,14 @@
+# Folianto ships a self-contained Python runtime (python-build-standalone) with its library
+# dependencies under /usr/lib/folianto/python, so that it does not depend on the Python version
+# of the system. These components are built upstream and bundled unchanged.
+folianto: embedded-library *
+folianto: hardening-no-pie [usr/lib/folianto/python/bin/*]
+folianto: library-not-linked-against-libc [usr/lib/folianto/python/*]
+folianto: shared-library-lacks-prerequisites [usr/lib/folianto/python/*]
+folianto: package-contains-timestamped-gzip * [usr/lib/folianto/python/*]
+# The configuration holds the database password and is read by systemd as root.
+folianto: non-standard-file-perm 0600 != 0644 [etc/folianto/folianto.env]
+# The maintainer scripts are shared by the deb, rpm and pacman packages.
+folianto: maintainer-script-calls-systemctl *
+# Folianto is not uploaded to the Debian archive, so there is no ITP bug to close.
+folianto: initial-upload-closes-no-bugs *

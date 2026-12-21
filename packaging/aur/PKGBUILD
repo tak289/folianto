@@ -1,0 +1,32 @@
+# Maintainer: tak289 <50550259+tak289@users.noreply.github.com>
+#
+# Folianto bundles its Python runtime and dependencies; this package installs the file tree
+# that each GitHub release ships (folianto-VERSION-linux-x86_64.tar.gz, see packaging/build.sh).
+# When publishing a release: set pkgver, run updpkgsums, then makepkg --printsrcinfo > .SRCINFO.
+
+pkgname=folianto-bin
+pkgver=0.9.0
+pkgrel=1
+pkgdesc='Self-hosted web library server for documents'
+arch=('x86_64')
+url='https://github.com/tak289/folianto'
+license=('AGPL-3.0-or-later')
+depends=('glibc')
+optdepends=('postgresql: database server, unless an external one is used'
+            'tesseract: OCR of scanned documents'
+            'tesseract-data-deu: OCR of German text'
+            'tesseract-data-eng: OCR of English text'
+            'pgvector: semantic search')
+provides=('folianto')
+conflicts=('folianto')
+backup=('etc/folianto/folianto.env')
+install=folianto.install
+options=('!strip' '!debug')
+source=("https://github.com/tak289/folianto/releases/download/v${pkgver}/folianto-${pkgver}-linux-${CARCH}.tar.gz")
+noextract=("folianto-${pkgver}-linux-${CARCH}.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  bsdtar -xf "folianto-${pkgver}-linux-${CARCH}.tar.gz" -C "${pkgdir}" --no-same-owner
+  chmod 0600 "${pkgdir}/etc/folianto/folianto.env"
+}

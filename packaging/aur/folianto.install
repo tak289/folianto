@@ -1,0 +1,12 @@
+# The system user, the state directory and systemd reloads are handled by pacman's systemd
+# hooks (sysusers.d, tmpfiles.d). Services are not started automatically.
+
+post_install() {
+  echo ':: Configure the database in /etc/folianto/folianto.env, then run:'
+  echo '   systemctl enable --now folianto.service folianto-worker.service'
+  echo '   See "man folianto" for the settings.'
+}
+
+post_upgrade() {
+  echo ':: Restart folianto.service and folianto-worker.service to use the new version.'
+}

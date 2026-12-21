@@ -1,0 +1,6 @@
+node_modules/
+build/
+.svelte-kit/
+openapi.json
+test-results/
+playwright-report/

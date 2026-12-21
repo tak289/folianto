@@ -1,0 +1,206 @@
+# Folianto
+
+[![CI](https://github.com/tak289/folianto/actions/workflows/ci.yml/badge.svg)](https://github.com/tak289/folianto/actions/workflows/ci.yml)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+
+Folianto is a self-hosted, web-based library server for your documents: manuals, invoices, books,
+scientific articles. It indexes PDFs from folders you already have, makes them searchable, and
+serves them in the browser with per-library access control.
+
+- **Read-only by design.** Folianto never writes to your document folders. Extracted text is
+  stored in PostgreSQL.
+- **Libraries.** A library is one or more folders. Groups get read access per library.
+- **Full-text search.** Every page is indexed in the language of its document, so a search finds
+  word forms ("Waschmaschinen" also finds "Waschmaschine"). Results show a thumbnail of the
+  first page and highlighted snippets, and open the document at the matching page.
+- **Search by meaning (optional).** With an embedding model of your choice, pages are also
+  compared by meaning: "laundry" finds the washing machine manual, across languages.
+- **Scans, too.** Pages without a text layer are recognised with Tesseract OCR in the
+  background and become searchable like any other document.
+- **API first.** Everything the web interface does is available through a versioned HTTP API,
+  documented with OpenAPI.
+- **For AI agents.** An MCP server lets agents search and read your documents, with your
+  permissions, through personal access tokens or your own identity provider (OAuth).
+- **Easy to run.** Docker Compose, or native packages for Debian, openSUSE and Arch Linux.
+
+> Status: early development. The first version covers setup, users and groups, libraries,
+> indexing, search and the document viewer.
+
+## Quick start with Docker Compose
+
+```sh
+cp deploy/.env.example deploy/.env    # then set a password in deploy/.env
+docker compose -f deploy/compose.yaml up --build
+```
+
+Open <http://localhost:8000>.
+
+Document folders are added as **read-only volumes** in `deploy/compose.yaml`; every host folder
+Folianto should see must be mapped there.
+
+## First steps
+
+1. Open the web interface. On the first visit the **setup wizard** asks for the administrator's
+   user name and password.
+2. Under **Administration**, add a library: a name and one or more folders (paths as the server
+   sees them, e.g. `/libraries/sample` inside the container). The folders are scanned and indexed
+   in the background; the About page shows how many documents are still waiting.
+3. Create groups and users, and choose which groups may read which library. Administrators can
+   read every library.
+
+The worker rescans all libraries every hour (`FOLIANTO_SCAN_INTERVAL_MINUTES`); **Scan** on the
+administration page starts a scan at once.
+
+## Installation from packages
+
+Packages for Debian 13, openSUSE Leap 16.0 and Arch Linux (x86_64) are attached to every
+[release](https://github.com/tak289/folianto/releases), or built with `make packages` into `dist/`.
+They are self-contained and run as systemd services. The container image is
+`ghcr.io/tak289/folianto`.
+
+```sh
+sudo apt install ./folianto_*.deb                              # Debian
+sudo zypper install --allow-unsigned-rpm ./folianto-*.rpm      # openSUSE
+sudo pacman -U ./folianto-*.pkg.tar.zst                        # Arch Linux
+```
+
+For OCR of scans the packages recommend Tesseract with German language data, which apt and
+zypper install along with them; on Arch Linux install `tesseract tesseract-data-deu
+tesseract-data-eng` yourself. The container image includes it.
+
+Then create the database, set the connection in `/etc/folianto/folianto.env` and start the
+services:
+
+```sh
+sudo -u postgres createuser --pwprompt folianto
+sudo -u postgres createdb --owner folianto folianto
+sudoedit /etc/folianto/folianto.env
+sudo systemctl enable --now folianto.service folianto-worker.service
+```
+
+See `man folianto` and [packaging/README.md](packaging/README.md) for details.
+
+## Configuration
+
+Settings are environment variables (or a `.env` file in the working directory):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FOLIANTO_DATABASE_URL` | local `folianto` database | PostgreSQL connection URL |
+| `FOLIANTO_HOST`, `FOLIANTO_PORT` | `127.0.0.1`, `8000` | address of the web server |
+| `FOLIANTO_TLS_CERT`, `FOLIANTO_TLS_KEY` | – | serve HTTPS directly with your certificate |
+| `FOLIANTO_TLS_SELF_SIGNED` | `false` | serve HTTPS with a self-signed certificate that Folianto creates and renews (names: `FOLIANTO_TLS_HOSTNAMES`) |
+| `FOLIANTO_COOKIE_SECURE` | `false` | send the session cookie over HTTPS only |
+| `FOLIANTO_SESSION_DAYS` | `14` | how long a login stays valid |
+| `FOLIANTO_SCAN_INTERVAL_MINUTES` | `60` | rescan interval of the worker (at most hourly) |
+| `FOLIANTO_OCR_ENABLED` | `true` | OCR of scans with Tesseract, if installed |
+| `FOLIANTO_OCR_LANGUAGES` | `deu+eng` | Tesseract languages (language data must be installed) |
+| `FOLIANTO_EMBEDDING_URL` | – | OpenAI-compatible embeddings endpoint; turns on semantic search |
+| `FOLIANTO_EMBEDDING_MODEL`, `FOLIANTO_EMBEDDING_API_KEY` | `bge-m3`, – | embedding model and optional key |
+| `FOLIANTO_LOG_LEVEL`, `FOLIANTO_LOG_FORMAT` | `INFO`, `text` | logging; `json` for log collectors |
+| `FOLIANTO_PUBLIC_URL` | – | public base URL (used in OAuth metadata) |
+| `FOLIANTO_OAUTH_*` | – | external identity provider for agents, see [docs/agents.md](docs/agents.md) |
+| `FOLIANTO_MCP_RATE_LIMIT_PER_MINUTE` | `120` | MCP requests per user and minute |
+
+For troubleshooting in the browser, open any page with `?debug=1` (or use the switch on the
+**About** page). The About page lists the recent log messages and copies them as a report.
+
+### Semantic search
+
+Search by meaning needs an embedding model behind an OpenAI-compatible `/v1/embeddings`
+endpoint (Ollama, llama.cpp, Text Embeddings Inference, …) and the PostgreSQL extension
+[pgvector](https://github.com/pgvector/pgvector). The Docker Compose stack uses a PostgreSQL
+image with pgvector; for packages, install it (Debian `postgresql-17-pgvector`, openSUSE
+`postgresql17-pgvector`, Arch Linux `pgvector`) and enable it once:
+
+```sh
+sudo -u postgres psql -d folianto -c 'CREATE EXTENSION vector'
+ollama pull bge-m3            # a multilingual model, for example
+```
+
+Then set `FOLIANTO_EMBEDDING_URL=http://localhost:11434/v1` and restart Folianto. The worker
+computes the embeddings of all pages in the background; until then, and whenever the model
+is unreachable, search uses full text only. Results then combine both rankings; the API's and
+MCP tool's `mode` parameter selects `text`, `semantic` or `hybrid`. Changing the model
+recomputes all embeddings.
+
+## API
+
+The HTTP API is the primary interface; the web interface uses nothing else.
+
+| URL | Contents |
+|---|---|
+| `/api/v1/...` | API, version 1 |
+| `/api/docs` | interactive documentation (Swagger UI) |
+| `/api/openapi.json` | OpenAPI 3.1 schema, e.g. for client generators |
+
+## Connecting AI agents
+
+Folianto is an MCP server at `/mcp`. Create a token under **Account → Access tokens for
+agents**, then, for example in Claude Code:
+
+```sh
+claude mcp add --transport http folianto http://folianto.example.org:8000/mcp \
+  --header "Authorization: Bearer fol_…"
+```
+
+Agents get tools to list libraries, search, read pages and look into a document's table of
+contents. Instead of tokens, users can log in through an external identity provider (Authentik,
+Keycloak, …), also with Google or Microsoft accounts brokered there. See
+[docs/agents.md](docs/agents.md) for all clients, stdio, OAuth setup and
+reverse proxies.
+
+## Local development
+
+Requirements: Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js 22+ with npm,
+PostgreSQL 16+ (or just the `postgres` service from the compose file).
+
+```sh
+make install                                      # backend and frontend dependencies
+docker compose -f deploy/compose.yaml up -d postgres
+export FOLIANTO_DATABASE_URL=postgresql+psycopg://folianto:change-me@localhost:5432/folianto
+cd backend && uv run folianto migrate && cd ..
+make dev                                          # API on :8000, frontend on :5173
+```
+
+Other targets: `make test`, `make coverage`, `make lint`, `make build`, `make api-types`,
+`make packages`, `make test-packages`, `make up`, `make down`. Run `make help` for the full list.
+Tests that need a database are described in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `backend/` | Python package `folianto`: API (FastAPI), database, jobs, document processing |
+| `frontend/` | Web interface (SvelteKit, TypeScript), built to static files |
+| `deploy/` | Dockerfile and Docker Compose setup |
+| `packaging/` | deb, rpm and Arch Linux packages, with container-based installation tests |
+| `docs/` | Architecture and design notes |
+
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
+
+## Future
+
+- Language detection per page for multilingual documents.
+- Office documents in addition to PDFs.
+- LDAP users and groups for the web interface (agents can already use an identity provider
+  with LDAP federation).
+- Tag-based libraries.
+- Once the repository is public: coverage badge and trends (Codecov), OpenSSF Scorecard badge,
+  documentation site on GitHub Pages, CodeQL code scanning and secret scanning with push
+  protection (the workflows are in place and skip themselves while the repository is private).
+- An MCP tool that returns page images, so agents can look at scans and drawings.
+- Packages for Ubuntu and RHEL-compatible distributions.
+- An Ansible role for deploying Folianto, in its own repository, following the conventions of
+  the widely used community roles by Jeff Geerling: documented variables in `defaults/main.yml`,
+  Galaxy metadata, Molecule tests and CI.
+- A contact address for the Code of Conduct.
+
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our
+[Code of Conduct](CODE_OF_CONDUCT.md) first. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Folianto is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).

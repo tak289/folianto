@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.coverage
+coverage.xml
+htmlcov/
+coverage/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+
+# Node
+node_modules/
+
+# Local configuration and secrets
+.env
+!.env.example
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Build output
+/dist/
+
+# Local runtime data (database, container storage)
+/.run/
+/.cache/
+
+# Documentation site
+/site/
+/docs/openapi.json

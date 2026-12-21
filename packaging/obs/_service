@@ -1,0 +1,7 @@
+<!-- Fetches the file tree of a release. Update the version here and in the spec and debian
+     files when publishing a release (see packaging/README.md). -->
+<services>
+  <service name="download_url">
+    <param name="url">https://github.com/tak289/folianto/releases/download/v0.9.0/folianto-0.9.0-linux-x86_64.tar.gz</param>
+  </service>
+</services>

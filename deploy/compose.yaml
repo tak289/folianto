@@ -1,0 +1,54 @@
+# Folianto with Docker Compose. Run from this folder:
+#   cp .env.example .env && docker compose up --build
+name: folianto
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: folianto:dev
+  env_file: .env
+  environment:
+    FOLIANTO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  # Libraries: every host folder Folianto should see MUST be mapped here, read-only (`:ro`).
+  volumes:
+    - ./sample-library:/libraries/sample:ro
+    # - /srv/documents/manuals:/libraries/manuals:ro
+    # - /srv/documents/invoices:/libraries/invoices:ro
+
+services:
+  postgres:
+    image: docker.io/pgvector/pgvector:pg18-trixie
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    command: ["sh", "-c", "folianto migrate && exec folianto serve"]
+    ports:
+      - "${FOLIANTO_PUBLISH_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: ["folianto", "worker"]
+    # The health check of the image asks the web server, which the worker does not run.
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

@@ -1,0 +1,22 @@
+# rpmlint filters for the Folianto package (rpmlint -r folianto.rpmlintrc).
+#
+# Folianto ships a self-contained Python runtime (python-build-standalone) with its library
+# dependencies under /usr/lib/folianto/python. These components are built upstream and bundled
+# unchanged; their libraries are private and not in the linker path.
+addFilter("python-missing-require")
+addFilter("files-duplicate")
+addFilter("binary-or-shlib-calls-gethostbyname")
+addFilter("missing-hash-section")
+addFilter("position-independent-executable-suggested")
+addFilter("postin-without-ldconfig")
+addFilter("postun-without-ldconfig")
+addFilter("zero-length /usr/lib/folianto/python/")
+addFilter("zero-perms /usr/lib/folianto/python/")
+# Libraries are installed without execute permission, as Debian requires and the dynamic
+# loader permits; the same file tree is used for all package formats.
+addFilter("shared-library-not-executable /usr/lib/folianto/python/")
+# The package is built with nFPM for several distributions, so the openSUSE %service_* macros
+# are not available; postinstall.sh and preremove.sh do the equivalent work with systemctl.
+addFilter("systemd-service-without-service_")
+# /var/lib/folianto is created by systemd-tmpfiles (usr/lib/tmpfiles.d/folianto.conf).
+addFilter("tmpfile-not-in-filelist")

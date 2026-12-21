@@ -1,0 +1,167 @@
+# nFPM configuration for the deb, rpm and Arch Linux packages.
+# A template: build.sh fills in the @PLACEHOLDERS@ for each format and prepares the files
+# below in its build directory. Paths in `src` are relative to that build directory.
+name: folianto
+arch: amd64
+platform: linux
+version: "@VERSION@"
+version_schema: "@VERSION_SCHEMA@"
+release: "@RELEASE@"
+section: web
+priority: optional
+maintainer: "@MAINTAINER@"
+vendor: Folianto
+homepage: "@HOMEPAGE@"
+license: AGPL-3.0-or-later
+changelog: changelog.yml
+description: |-
+  @SUMMARY@
+  Folianto indexes documents, mainly PDF files, from folders on the server and
+  makes them searchable and readable in a web browser, with access control per
+  library. Document folders are only ever read; extracted text and metadata are
+  stored in PostgreSQL. All features are available through a versioned HTTP API
+  with OpenAPI documentation.
+  .
+  The package is self-contained: it bundles its own Python runtime and libraries.
+
+depends:
+  - /bin/sh
+recommends:
+  - postgresql
+  - tesseract-ocr
+  - tesseract-ocr-deu
+
+overrides:
+  # Bundled native libraries link against the C and C++ runtime and zlib of the system.
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+      - libgcc-s1
+      - libstdc++6
+      - zlib1g
+  rpm:
+    depends:
+      - glibc >= 2.28
+      - libgcc_s.so.1()(64bit)
+      - libstdc++.so.6()(64bit)
+      - libz.so.1()(64bit)
+    recommends:
+      - postgresql-server
+      - tesseract
+  archlinux:
+    depends:
+      - glibc
+      - gcc-libs
+      - zlib
+    recommends:
+      - tesseract
+      - tesseract-data-deu
+      - tesseract-data-eng
+
+contents:
+  # Application with its bundled Python runtime
+  - src: root/usr/lib/folianto
+    dst: /usr/lib/folianto
+    type: tree
+  - src: root/usr/bin/folianto
+    dst: /usr/bin/folianto
+    file_info: {mode: 0755, owner: root, group: root}
+  # Web interface
+  - src: root/usr/share/folianto
+    dst: /usr/share/folianto
+    type: tree
+  # Configuration: kept on upgrade, readable by root only (holds the database password)
+  - src: root/etc/folianto/folianto.env
+    dst: /etc/folianto/folianto.env
+    type: config|noreplace
+    file_info: {mode: 0600, owner: root, group: root}
+  # systemd integration
+  - src: root/usr/lib/systemd/system/folianto.service
+    dst: /usr/lib/systemd/system/folianto.service
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/lib/systemd/system/folianto-worker.service
+    dst: /usr/lib/systemd/system/folianto-worker.service
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/lib/sysusers.d/folianto.conf
+    dst: /usr/lib/sysusers.d/folianto.conf
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/lib/tmpfiles.d/folianto.conf
+    dst: /usr/lib/tmpfiles.d/folianto.conf
+    file_info: {mode: 0644, owner: root, group: root}
+  # Documentation
+  - src: root/usr/share/man/man1/folianto.1.gz
+    dst: /usr/share/man/man1/folianto.1.gz
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/man/man1/folianto.1.gz
+    dst: /usr/share/man/man1/folianto.1.gz
+    packager: archlinux
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/man/man1/folianto.1.gz
+    dst: /usr/share/man/man1/folianto.1.gz
+    packager: rpm
+    type: doc
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/README.md
+    dst: /usr/share/doc/folianto/README.md
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/README.md
+    dst: /usr/share/doc/folianto/README.md
+    packager: archlinux
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/README.md
+    dst: /usr/share/doc/folianto/README.md
+    packager: rpm
+    type: doc
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    packager: archlinux
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/folianto/THIRD-PARTY-LICENSES
+    packager: rpm
+    type: doc
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: changelog.Debian.gz
+    dst: /usr/share/doc/folianto/changelog.Debian.gz
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/doc/folianto/copyright
+    dst: /usr/share/doc/folianto/copyright
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/licenses/folianto/LICENSE
+    dst: /usr/share/licenses/folianto/LICENSE
+    packager: rpm
+    type: license
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: root/usr/share/licenses/folianto/LICENSE
+    dst: /usr/share/licenses/folianto/LICENSE
+    packager: archlinux
+    file_info: {mode: 0644, owner: root, group: root}
+  - src: lintian-overrides
+    dst: /usr/share/lintian/overrides/folianto
+    packager: deb
+    file_info: {mode: 0644, owner: root, group: root}
+
+scripts:
+  postinstall: scripts/postinstall.sh
+  preremove: scripts/preremove.sh
+  postremove: scripts/postremove.sh
+
+rpm:
+  summary: "@SUMMARY@"
+  group: Applications/Publishing
+  compression: zstd
+
+deb:
+  compression: xz
+
+archlinux:
+  packager: "@MAINTAINER@"

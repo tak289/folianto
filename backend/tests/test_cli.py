@@ -1,0 +1,109 @@
+import json
+import logging
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from folianto import __version__, cli
+from folianto.config import Settings
+
+
+def test_uvicorn_options_plain_http() -> None:
+    options = cli.uvicorn_options(Settings(host="0.0.0.0", port=8080))  # noqa: S104
+    assert options == {"host": "0.0.0.0", "port": 8080, "factory": True, "log_config": None}  # noqa: S104
+
+
+def test_uvicorn_options_with_tls() -> None:
+    options = cli.uvicorn_options(Settings(tls_cert=Path("/c.pem"), tls_key=Path("/k.pem")))
+    assert options["ssl_certfile"] == "/c.pem"
+    assert options["ssl_keyfile"] == "/k.pem"
+
+
+def test_uvicorn_options_with_self_signed_certificate(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="folianto.tls")
+    settings = Settings(tls_self_signed=True, tls_dir=tmp_path, tls_hostnames=["localhost"])
+    options = cli.uvicorn_options(settings)
+    assert options["ssl_certfile"] == str(tmp_path / "cert.pem")
+    assert options["ssl_keyfile"] == str(tmp_path / "key.pem")
+    assert "SHA-256 fingerprint" in caplog.text
+
+
+def test_alembic_config_uses_bundled_migrations() -> None:
+    config = cli.alembic_config(Settings(database_url="postgresql+psycopg://h/db"))
+    assert config.get_main_option("script_location") == "folianto:migrations"
+    assert config.get_main_option("sqlalchemy.url") == "postgresql+psycopg://h/db"
+
+
+def test_serve_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = MagicMock()
+    monkeypatch.setattr("uvicorn.run", run)
+    cli.serve(Settings())
+    run.assert_called_once_with(
+        "folianto.app:create_app", host="127.0.0.1", port=8000, factory=True, log_config=None
+    )
+
+
+def test_migrate_upgrades_and_ensures_job_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    upgrade = MagicMock()
+    ensure = MagicMock()
+    monkeypatch.setattr("alembic.command.upgrade", upgrade)
+    monkeypatch.setattr("asyncio.run", ensure)
+    cli.migrate(Settings())
+    assert upgrade.call_args.args[1] == "head"
+    # The job queue's tables, then the semantic search table (if configured).
+    assert [call.args[0].__name__ for call in ensure.call_args_list] == [
+        "ensure_schema",
+        "prepare_semantic_search",
+    ]
+    for call in ensure.call_args_list:
+        call.args[0].close()  # the un-awaited coroutines
+
+
+def test_worker_runs_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = MagicMock()
+    monkeypatch.setattr("asyncio.run", run)
+    cli.worker(Settings())
+    run.assert_called_once()
+    run.call_args.args[0].close()
+
+
+def test_mcp_serves_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = MagicMock()
+    monkeypatch.setattr("asyncio.run", run)
+    cli.mcp(Settings())
+    run.assert_called_once()
+    run.call_args.args[0].close()
+
+
+def test_main_accepts_stdio_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = MagicMock()
+    monkeypatch.setitem(cli.COMMANDS, "mcp", called)
+    assert cli.main(["mcp", "--stdio"]) == 0
+    called.assert_called_once()
+
+
+def test_openapi_prints_schema(capsys: pytest.CaptureFixture[str]) -> None:
+    cli.openapi(Settings())
+    assert json.loads(capsys.readouterr().out)["info"]["title"] == "Folianto API"
+
+
+def test_main_dispatches_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = MagicMock()
+    monkeypatch.setitem(cli.COMMANDS, "serve", called)
+    assert cli.main(["serve"]) == 0
+    called.assert_called_once()
+
+
+def test_main_rejects_unknown_command() -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["nope"])
+
+
+def test_main_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == f"folianto {__version__}"

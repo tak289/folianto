@@ -1,0 +1,78 @@
+#
+# spec file for package folianto (openSUSE Build Service)
+#
+# Folianto bundles its Python runtime and dependencies, which an OBS build cannot download.
+# The source is therefore the installed file tree that the release workflow builds and attaches
+# to each GitHub release (folianto-VERSION-linux-x86_64.tar.gz, see packaging/build.sh).
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+%global debug_package %{nil}
+# The bundled runtime brings its own libraries; do not derive dependencies from it.
+%global __requires_exclude_from ^/usr/lib/folianto/.*$
+%global __provides_exclude_from ^/usr/lib/folianto/.*$
+%global __brp_strip %{nil}
+%global __brp_python_bytecompile %{nil}
+%global __brp_mangle_shebangs %{nil}
+
+Name:           folianto
+Version:        0.9.0
+Release:        0
+Summary:        Self-hosted web library server for documents
+License:        AGPL-3.0-or-later
+URL:            https://github.com/tak289/folianto
+Source0:        %{name}-%{version}-linux-x86_64.tar.gz
+ExclusiveArch:  x86_64
+BuildRequires:  systemd-rpm-macros
+Requires(pre):  shadow
+Requires:       glibc >= 2.28
+Recommends:     postgresql-server >= 16
+Recommends:     tesseract-ocr
+Recommends:     tesseract-ocr-traineddata-german
+
+%description
+Folianto indexes PDF documents from folders, makes them searchable with full-text search
+and serves them in the browser with per-library access control. Library folders are only
+read; extracted text is stored in PostgreSQL. All features are available through a versioned
+HTTP API, and an MCP server lets AI agents search and read the documents.
+
+%prep
+%setup -q -c
+
+%build
+
+%install
+cp -a . %{buildroot}/
+
+%pre
+getent group folianto >/dev/null || groupadd --system folianto
+getent passwd folianto >/dev/null || useradd --system --gid folianto \
+    --home-dir /var/lib/folianto --shell /sbin/nologin \
+    --comment "Folianto document library server" folianto
+exit 0
+
+%post
+systemd-tmpfiles --create folianto.conf >/dev/null 2>&1 || :
+%systemd_post folianto.service folianto-worker.service
+
+%preun
+%systemd_preun folianto.service folianto-worker.service
+
+%postun
+%systemd_postun_with_restart folianto.service folianto-worker.service
+
+%files
+%license /usr/share/licenses/folianto
+%doc /usr/share/doc/folianto
+%dir %{_sysconfdir}/folianto
+%attr(0600,root,root) %config(noreplace) %{_sysconfdir}/folianto/folianto.env
+%{_bindir}/folianto
+/usr/lib/folianto
+%{_datadir}/folianto
+%{_unitdir}/folianto.service
+%{_unitdir}/folianto-worker.service
+%{_sysusersdir}/folianto.conf
+%{_tmpfilesdir}/folianto.conf
+%{_mandir}/man1/folianto.1*
+
+%changelog

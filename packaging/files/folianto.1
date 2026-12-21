@@ -1,0 +1,186 @@
+.TH FOLIANTO 1 "@DATE@" "Folianto @VERSION@" "User Commands"
+.SH NAME
+folianto \- self-hosted web library server for documents
+.SH SYNOPSIS
+.B folianto
+.RB [ \-\-version ]
+.RB [ \-h ]
+.I command
+.SH DESCRIPTION
+.B folianto
+indexes documents, mainly PDF files, from folders on the server and makes them
+searchable and readable in a web browser. Document folders are only ever read;
+everything derived from them is stored in a PostgreSQL database.
+.PP
+Every feature is available through a versioned HTTP API under
+.IR /api/v1 .
+Interactive API documentation is served at
+.IR /api/docs ,
+the OpenAPI schema at
+.IR /api/openapi.json .
+.SH COMMANDS
+.TP
+.B serve
+Run the web server. It serves HTTPS if
+.B FOLIANTO_TLS_CERT
+and
+.B FOLIANTO_TLS_KEY
+are set, or with a self-signed certificate if
+.B FOLIANTO_TLS_SELF_SIGNED
+is true; plain HTTP otherwise.
+.TP
+.B worker
+Run the background job worker.
+.TP
+.B migrate
+Create or upgrade the database schema. Safe to run repeatedly.
+.TP
+.B mcp \-\-stdio
+Serve the Model Context Protocol over standard input and output, for an AI agent on the same
+machine. Authenticates with the personal access token in
+.BR FOLIANTO_MCP_TOKEN .
+Over HTTP,
+.B serve
+provides MCP at
+.IR /mcp .
+.TP
+.B openapi
+Print the OpenAPI schema of the HTTP API as JSON.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print a usage summary and exit.
+.SH ENVIRONMENT
+.TP
+.B FOLIANTO_DATABASE_URL
+PostgreSQL connection URL, for example
+.IR postgresql+psycopg://folianto:secret@localhost:5432/folianto .
+.TP
+.B FOLIANTO_HOST
+Address to listen on. Default:
+.IR 127.0.0.1 .
+.TP
+.B FOLIANTO_PORT
+Port to listen on. Default:
+.IR 8000 .
+.TP
+.BR FOLIANTO_TLS_CERT ", " FOLIANTO_TLS_KEY
+PEM certificate (chain) and private key for HTTPS. Set both or neither.
+.TP
+.B FOLIANTO_TLS_SELF_SIGNED
+Serve HTTPS with a self-signed certificate that Folianto creates on first start, keeps in
+.I /var/lib/folianto/tls
+(or
+.BR FOLIANTO_TLS_DIR )
+and renews 30 days before it expires or when the host names change. The SHA-256 fingerprint
+is logged at start, to compare with the one the browser shows. Default:
+.IR false .
+.TP
+.B FOLIANTO_TLS_HOSTNAMES
+Names and addresses in the self-signed certificate, as a JSON list. Default: the host name,
+the fully qualified host name and the loopback addresses.
+.TP
+.B FOLIANTO_STATIC_DIR
+Directory with the web interface. Default:
+.IR /usr/share/folianto/static .
+.TP
+.B FOLIANTO_LOG_LEVEL
+.BR DEBUG ", " INFO ", " WARNING ", " ERROR " or " CRITICAL .
+Default:
+.IR INFO .
+.TP
+.B FOLIANTO_LOG_FORMAT
+.B text
+for people,
+.B json
+for log collectors (one object per line). Default:
+.IR text .
+.TP
+.B FOLIANTO_SESSION_DAYS
+Days a login stays valid. Default:
+.IR 14 .
+.TP
+.B FOLIANTO_COOKIE_SECURE
+Send the session cookie over HTTPS only. Set to
+.I true
+when Folianto is reached through HTTPS. Default:
+.IR false .
+.TP
+.B FOLIANTO_PUBLIC_URL
+Public base URL of the installation, used in OAuth metadata.
+.TP
+.B FOLIANTO_OAUTH_ISSUER
+Issuer URL of an external OAuth 2.1 identity provider whose access tokens Folianto accepts.
+The other
+.B FOLIANTO_OAUTH_*
+settings (audience, required scopes, user name claim, introspection) are described in
+.IR /usr/share/doc/folianto/README.md .
+.TP
+.B FOLIANTO_MCP_TOKEN
+Personal access token for
+.BR "folianto mcp \-\-stdio" .
+.TP
+.B FOLIANTO_MCP_RATE_LIMIT_PER_MINUTE
+MCP requests per user and minute. Default:
+.IR 120 .
+.TP
+.B FOLIANTO_SCAN_INTERVAL_MINUTES
+How often the worker rescans all libraries (at most hourly). Default:
+.IR 60 .
+.TP
+.B FOLIANTO_OCR_ENABLED
+Recognise the text of scans without a text layer with
+.BR tesseract (1),
+if it is installed. Default:
+.IR true .
+.TP
+.B FOLIANTO_OCR_LANGUAGES
+Tesseract languages, joined with "+"; each needs its language data installed. Default:
+.IR deu+eng .
+.TP
+.B FOLIANTO_OCR_DPI
+Resolution at which pages are rendered for OCR. Default:
+.IR 300 .
+.TP
+.B FOLIANTO_EMBEDDING_URL
+OpenAI-compatible embeddings endpoint, e.g.
+.IR http://localhost:11434/v1
+for Ollama. Turns on semantic search; needs the PostgreSQL extension pgvector
+.RB ( "CREATE EXTENSION vector" ).
+.TP
+.BR FOLIANTO_EMBEDDING_MODEL ", " FOLIANTO_EMBEDDING_API_KEY
+Embedding model (default:
+.IR bge-m3 )
+and an optional API key. Changing the model recomputes all embeddings.
+.SH FILES
+.TP
+.I /etc/folianto/folianto.env
+Configuration read by the systemd units.
+.TP
+.I /var/lib/folianto
+State directory and home of the
+.B folianto
+system user.
+.TP
+.IR /usr/lib/systemd/system/folianto.service ", " folianto\-worker.service
+systemd units for the web server and the job worker.
+.SH EXAMPLES
+Prepare the database, then enable and start both services:
+.PP
+.RS
+.nf
+sudo \-u postgres createuser \-\-pwprompt folianto
+sudo \-u postgres createdb \-\-owner folianto folianto
+sudoedit /etc/folianto/folianto.env
+sudo systemctl enable \-\-now folianto.service folianto\-worker.service
+.fi
+.RE
+.SH SEE ALSO
+.BR systemctl (1),
+.BR systemd.exec (5)
+.SH LICENSE
+Folianto is free software under the GNU Affero General Public License,
+version 3 or later.

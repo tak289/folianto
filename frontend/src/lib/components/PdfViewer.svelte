@@ -1,0 +1,130 @@
+<!--
+	Shows a PDF with PDF.js: pages render lazily while scrolling, text can be selected, and the
+	search terms are highlighted. The file is fetched from the API with the session cookie.
+-->
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import * as pdfjs from 'pdfjs-dist';
+	import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
+	import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+	import {
+		EventBus,
+		PDFFindController,
+		PDFLinkService,
+		PDFViewer
+	} from 'pdfjs-dist/web/pdf_viewer.mjs';
+	import 'pdfjs-dist/web/pdf_viewer.css';
+	import { getLogger } from '#lib/logger.ts';
+
+	interface Props {
+		url: string;
+		page?: number;
+		terms?: string[];
+		onpagechange?: (page: number, pages: number) => void;
+	}
+
+	let { url, page = 1, terms = [], onpagechange }: Props = $props();
+
+	const log = getLogger('pdf');
+	pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+	let container: HTMLDivElement;
+	let error = $state('');
+	let loading = $state(true);
+	let task: PDFDocumentLoadingTask | null = null;
+	let viewer: PDFViewer | null = null;
+	let linkService: PDFLinkService | null = null;
+	let eventBus: EventBus | null = null;
+
+	onMount(async () => {
+		eventBus = new EventBus();
+		linkService = new PDFLinkService({ eventBus });
+		const findController = new PDFFindController({ eventBus, linkService });
+		viewer = new PDFViewer({ container, eventBus, linkService, findController });
+		linkService.setViewer(viewer);
+
+		eventBus.on('pagesinit', () => {
+			if (!viewer) return;
+			viewer.currentScaleValue = 'page-width';
+			viewer.currentPageNumber = Math.min(Math.max(page, 1), viewer.pagesCount);
+			if (terms.length > 0) {
+				eventBus?.dispatch('find', {
+					source: null,
+					type: '',
+					query: terms,
+					caseSensitive: false,
+					entireWord: false,
+					highlightAll: true,
+					findPrevious: false,
+					matchDiacritics: false
+				});
+			}
+		});
+		eventBus.on('pagechanging', (event: { pageNumber: number }) => {
+			onpagechange?.(event.pageNumber, viewer?.pagesCount ?? 0);
+		});
+
+		try {
+			const started = performance.now();
+			task = pdfjs.getDocument({ url, withCredentials: true });
+			const pdf = await task.promise;
+			log.debug('document loaded', {
+				pages: pdf.numPages,
+				ms: Math.round(performance.now() - started)
+			});
+			viewer.setDocument(pdf);
+			linkService.setDocument(pdf);
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : String(cause);
+			log.error('cannot open document', cause);
+		} finally {
+			loading = false;
+		}
+	});
+
+	onDestroy(() => {
+		viewer?.cleanup();
+		void task?.destroy();
+	});
+
+	/** Jump to a page (used by the page navigation of the document page). */
+	export function goTo(target: number): void {
+		if (viewer) viewer.currentPageNumber = target;
+	}
+
+	export function zoom(factor: number): void {
+		if (viewer) viewer.currentScale = Math.min(Math.max(viewer.currentScale * factor, 0.25), 5);
+	}
+</script>
+
+<div class="frame">
+	{#if loading}<p class="status">Loading document…</p>{/if}
+	{#if error}<p class="status" role="alert">The document cannot be shown: {error}</p>{/if}
+	<div class="viewer-container" bind:this={container}>
+		<div class="pdfViewer"></div>
+	</div>
+</div>
+
+<style>
+	.frame {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		background: #525659;
+	}
+	.viewer-container {
+		position: absolute;
+		inset: 0;
+		overflow: auto;
+	}
+	.status {
+		position: absolute;
+		z-index: 1;
+		top: 1rem;
+		left: 50%;
+		transform: translateX(-50%);
+		background: white;
+		padding: 0.5rem 1rem;
+		border-radius: 4px;
+	}
+</style>

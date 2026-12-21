@@ -1,0 +1,152 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { api, call, fileUrl, type DocumentInfo } from '#lib/api/client.ts';
+	import PdfViewer from '#lib/components/PdfViewer.svelte';
+	import { documentName, formatBytes, formatDate } from '#lib/format.ts';
+	import { queryTerms } from '#lib/snippet.ts';
+
+	const id = Number(page.url.searchParams.get('id'));
+	const startPage = Number(page.url.searchParams.get('page') ?? 1) || 1;
+	const query = page.url.searchParams.get('q') ?? '';
+
+	let current = $state(startPage);
+	let pages = $state(0);
+	let pageInput = $state(String(startPage));
+	let viewer = $state<ReturnType<typeof PdfViewer>>();
+	let showInfo = $state(false);
+
+	const info: Promise<DocumentInfo> = call(
+		api.GET('/api/v1/documents/{document_id}', { params: { path: { document_id: id } } })
+	);
+
+	function pageChanged(number: number, count: number): void {
+		current = number;
+		pages = count;
+		pageInput = String(number);
+		const url = new URL(location.href);
+		url.searchParams.set('page', String(number));
+		history.replaceState(history.state, '', url);
+	}
+
+	function jump(event: SubmitEvent): void {
+		event.preventDefault();
+		viewer?.goTo(Number(pageInput));
+	}
+</script>
+
+<svelte:head>
+	{#await info then doc}<title>{documentName(doc)} – Folianto</title>{/await}
+</svelte:head>
+
+<div class="document">
+	{#await info}
+		<p class="bar">Loading…</p>
+	{:then doc}
+		<div class="bar">
+			<a href={query ? `${resolve('/')}?q=${encodeURIComponent(query)}` : resolve('/')}>
+				← Back
+			</a>
+			<strong class="title" title={doc.path}>{documentName(doc)}</strong>
+			<form onsubmit={jump} class="pager">
+				<button type="button" class="secondary" onclick={() => viewer?.goTo(current - 1)}>
+					‹
+				</button>
+				<input bind:value={pageInput} aria-label="Page" size="4" />
+				<span class="muted">/ {pages || doc.page_count || '?'}</span>
+				<button type="button" class="secondary" onclick={() => viewer?.goTo(current + 1)}>
+					›
+				</button>
+			</form>
+			<button type="button" class="secondary" onclick={() => viewer?.zoom(1 / 1.2)}>−</button>
+			<button type="button" class="secondary" onclick={() => viewer?.zoom(1.2)}>+</button>
+			<button type="button" class="secondary" onclick={() => (showInfo = !showInfo)}>
+				Info
+			</button>
+			<a href={fileUrl(doc.id)} download>Download</a>
+		</div>
+		{#if showInfo}
+			<dl class="info">
+				<dt>Library</dt>
+				<dd>{doc.library_name}</dd>
+				<dt>File</dt>
+				<dd>{doc.path}</dd>
+				<dt>Author</dt>
+				<dd>{doc.author ?? '–'}</dd>
+				<dt>Size</dt>
+				<dd>{formatBytes(doc.size)}</dd>
+				<dt>Modified</dt>
+				<dd>{formatDate(doc.modified)}</dd>
+				<dt>Language</dt>
+				<dd>{doc.language ?? 'unknown'}</dd>
+				<dt>Indexed</dt>
+				<dd>
+					{formatDate(doc.indexed_at)}{doc.text_source === 'ocr'
+						? ' (text recognised by OCR)'
+						: ''}{doc.needs_ocr ? ' (no text layer: needs OCR)' : ''}
+				</dd>
+			</dl>
+		{/if}
+		<PdfViewer
+			bind:this={viewer}
+			url={fileUrl(doc.id)}
+			page={startPage}
+			terms={queryTerms(query)}
+			onpagechange={pageChanged}
+		/>
+	{:catch error}
+		<p class="bar" role="alert">{error.message}</p>
+	{/await}
+</div>
+
+<style>
+	.document {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		height: calc(100vh - 3rem);
+	}
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.4rem 1rem;
+		margin: 0;
+		border-bottom: 1px solid var(--border);
+		background: white;
+	}
+	.bar button {
+		padding: 0.2rem 0.6rem;
+	}
+	.title {
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.pager {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+	.pager input {
+		width: 3.5rem;
+		text-align: center;
+		padding: 0.2rem;
+	}
+	.info {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 0.2rem 1rem;
+		margin: 0;
+		padding: 0.6rem 1rem;
+		background: var(--accent-light);
+		font-size: 0.9rem;
+	}
+	.info dt {
+		font-weight: 600;
+	}
+	.info dd {
+		margin: 0;
+	}
+</style>
