@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/tak289/folianto/compare/v0.9.0...v0.10.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** the database files of the compose stack moved from the named volume postgres-data to data/postgres; docs/operations.md shows how to move them. Folianto's settings moved from deploy/.env to deploy/config/folianto/folianto.env.
+
+### Features
+
+* **backend:** back up the database and read /etc/folianto/folianto.env ([d24bcf6](https://github.com/tak289/folianto/commit/d24bcf6ce20a656a550bb4eeeaf2065772d036b2))
+* **deploy:** keep configuration, data and backups in their own folders ([136aee1](https://github.com/tak289/folianto/commit/136aee1c51f63224f9d4115d4ed49062e46782f7))
+* **frontend:** manage backups and their schedule on the administration page ([fbec2ed](https://github.com/tak289/folianto/commit/fbec2ed2fae9ac78c5b6922f7b113eeda6ec73cb))
+
+
+### Documentation
+
+* add release, docs, image and Scorecard badges and link the documentation site ([#10](https://github.com/tak289/folianto/issues/10)) ([3cb5769](https://github.com/tak289/folianto/commit/3cb5769dadfd5ab982c56c56e3b252d1090fae02))
+* **security:** report vulnerabilities through private vulnerability reporting ([#8](https://github.com/tak289/folianto/issues/8)) ([aaa243d](https://github.com/tak289/folianto/commit/aaa243d1c472817168c159dd706161fedfae9337))
+
+
+### Build and Packaging
+
+* **packaging:** update the OBS package automatically for each release ([d5bf5d2](https://github.com/tak289/folianto/commit/d5bf5d2c58c89434f796ec63496032a69c6f188c))
+
 ## 0.9.0 (2026-12-21)
 
 First public release.
