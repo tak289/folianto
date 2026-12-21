@@ -7,12 +7,13 @@ from typing import TypedDict
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from folianto import __version__, jobs, ldap, mcp_server
+from folianto import __version__, accounts, jobs, ldap, mcp_server
 from folianto.api import v1
+from folianto.api.v1.deps import Db
 from folianto.config import Settings, get_settings
 from folianto.oauth import OAuthValidator
 
@@ -102,5 +103,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     if settings.static_dir is not None and settings.static_dir.is_dir():
+        setup_page = settings.static_dir / "setup" / "index.html"
+
+        @app.api_route("/setup", methods=["GET", "HEAD"], include_in_schema=False)
+        @app.api_route("/setup/", methods=["GET", "HEAD"], include_in_schema=False)
+        @app.api_route("/setup/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+        async def setup_wizard(db: Db) -> Response:
+            """The setup wizard, only until the setup is done: afterwards it would only invite
+            attempts to create another administrator, so visitors go to the start page."""
+            if await accounts.setup_completed(db):
+                return RedirectResponse("/")
+            if not setup_page.is_file():
+                raise HTTPException(404, "Not Found")
+            return FileResponse(setup_page)
+
         app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="frontend")
     return app
