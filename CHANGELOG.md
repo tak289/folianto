@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0](https://github.com/tak289/folianto/compare/v0.12.0...v0.13.0) (2026-12-21)
+
+
+### Features
+
+* close the setup wizard once setup is complete ([#23](https://github.com/tak289/folianto/issues/23)) ([2ab06fa](https://github.com/tak289/folianto/commit/2ab06fa65d849184a1acc378d8813af3b7e61b4a)), refs [#22](https://github.com/tak289/folianto/issues/22)
+
 ## [0.12.0](https://github.com/tak289/folianto/compare/v0.11.1...v0.12.0) (2026-12-21)
 
 
