@@ -3,3 +3,6 @@ contact_links:
   - name: Documentation
     url: https://github.com/tak289/folianto#readme
     about: Installation, configuration and connecting agents.
+  - name: Report a security vulnerability
+    url: https://github.com/tak289/folianto/security/advisories/new
+    about: Report security problems privately, not as a public issue.

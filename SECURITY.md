@@ -7,12 +7,13 @@ upgrade.
 
 ## Reporting a vulnerability
 
-Report vulnerabilities as a [GitHub issue](https://github.com/tak289/folianto/issues/new/choose)
-using the **Security report** form.
+Please **do not open a public issue** for security problems. Report them privately through
+GitHub: open the [Security tab](https://github.com/tak289/folianto/security) and choose
+**Report a vulnerability**
+([direct link](https://github.com/tak289/folianto/security/advisories/new)).
 
-Issues are public. Describe the affected component and the impact, but **do not post exploit
-code, proof-of-concept requests or secrets**. If details are needed to reproduce the problem,
-say so in the issue and the maintainer will arrange a private way to exchange them.
+Describe the affected component (API, MCP server, web interface, packages, …), the impact, the
+version and, if you can, the steps to reproduce. Only you and the maintainer can see the report.
 
-You can expect a first answer within a week. Fixes are released as soon as they are ready and
-mentioned in the release notes.
+You can expect a first answer within a week. Once a fix is released, the report is published as
+a security advisory, with credit to you unless you prefer otherwise.
