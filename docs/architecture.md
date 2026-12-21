@@ -47,7 +47,10 @@ users ─┬─ user_groups ── groups ── library_groups ─┬─ librar
 ## Deployment
 
 - **Docker Compose:** one image runs as `app` (web server, runs migrations on start) and
-  `worker`; PostgreSQL is a separate service. Library folders are read-only volumes.
+  `worker`; PostgreSQL is a separate service. Library folders are read-only volumes;
+  configuration, data and backups are bind-mounted folders (see [operations](operations.md)).
+- **Backups:** the worker dumps the database with `pg_dump` into the backup directory, on a
+  schedule (a periodic task of the job queue) or on request through the API.
 - **Native packages:** systemd units `folianto.service` and `folianto-worker.service`, run as the
   user `folianto` in a sandbox where the whole file system is read-only. See
   [packaging/README.md](https://github.com/tak289/folianto/blob/main/packaging/README.md).
@@ -89,7 +92,8 @@ backend/
     tokens.py, oauth.py       personal access tokens, external OAuth token validation
     auth.py                   who is calling (session, token, OAuth) and what it may do
     mcp_server.py             MCP tools, resources, prompt; /mcp endpoint; stdio
-    jobs.py                   Procrastinate app and tasks (scan, index, OCR, embed, periodic rescan)
+    jobs.py                   Procrastinate app and tasks (scan, index, OCR, embed, backup, periodic)
+    backups.py                database backups with pg_dump, restore with pg_restore
     ocr.py                    OCR of scans with Tesseract
     api/v1/                   versioned API routes and their schemas
     migrations/               Alembic migrations (bundled with the package)
@@ -102,6 +106,8 @@ frontend/
 deploy/
   Dockerfile                  multi-stage image: frontend build, Python venv, runtime
   compose.yaml                postgres, app, worker
+  docker-entrypoint.sh        prepares the mounted folders, then drops to the user folianto
+  config/                     templates: folianto.env, PostgreSQL configuration
 packaging/
   nfpm.yaml, build.sh         deb, rpm and Arch Linux packages (bundled Python runtime)
   files/, scripts/            systemd units, man page, configuration, maintainer scripts

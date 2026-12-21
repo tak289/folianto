@@ -35,6 +35,20 @@ Run the background job worker.
 .B migrate
 Create or upgrade the database schema. Safe to run repeatedly.
 .TP
+.B backup
+Write a backup of the database into the backup directory now. Run as root, so that the
+configuration can be read; the file is given to the owner of the backup directory. The worker
+also makes backups when an administrator asks for one in the web interface, and on the
+schedule set there (off until switched on).
+.TP
+.BI "restore " "file " \-\-yes
+Replace the contents of the database with a backup: a file name in the backup directory or a
+path. Stop
+.B folianto.service
+and
+.B folianto\-worker.service
+first.
+.TP
 .B mcp \-\-stdio
 Serve the Model Context Protocol over standard input and output, for an AI agent on the same
 machine. Authenticates with the personal access token in
@@ -54,6 +68,13 @@ Print the version and exit.
 .BR \-h ", " \-\-help
 Print a usage summary and exit.
 .SH ENVIRONMENT
+Settings are read from the environment, then from
+.I .env
+in the working directory, then from
+.I /etc/folianto/folianto.env
+(or the file named by
+.BR FOLIANTO_CONFIG_FILE );
+files that cannot be read are skipped.
 .TP
 .B FOLIANTO_DATABASE_URL
 PostgreSQL connection URL, for example
@@ -127,6 +148,19 @@ Personal access token for
 MCP requests per user and minute. Default:
 .IR 120 .
 .TP
+.B FOLIANTO_DATA_DIR
+Directory for Folianto's own files, such as the self-signed certificate. Default: the systemd
+state directory
+.IR /var/lib/folianto .
+.TP
+.B FOLIANTO_BACKUP_DIR
+Directory for backups. Default:
+.IR /var/backups/folianto .
+.TP
+.BR FOLIANTO_PG_DUMP ", " FOLIANTO_PG_RESTORE
+The PostgreSQL client programs for backups; they must not be older than the server. Default:
+.IR pg_dump " and " pg_restore .
+.TP
 .B FOLIANTO_SCAN_INTERVAL_MINUTES
 How often the worker rescans all libraries (at most hourly). Default:
 .IR 60 .
@@ -165,6 +199,9 @@ State directory and home of the
 .B folianto
 system user.
 .TP
+.I /var/backups/folianto
+Backups of the database.
+.TP
 .IR /usr/lib/systemd/system/folianto.service ", " folianto\-worker.service
 systemd units for the web server and the job worker.
 .SH EXAMPLES
@@ -178,7 +215,19 @@ sudoedit /etc/folianto/folianto.env
 sudo systemctl enable \-\-now folianto.service folianto\-worker.service
 .fi
 .RE
+.PP
+Make a backup and restore it:
+.PP
+.RS
+.nf
+sudo folianto backup
+sudo systemctl stop folianto.service folianto\-worker.service
+sudo folianto restore folianto\-20270101T023000Z\-scheduled.dump \-\-yes
+sudo systemctl start folianto.service folianto\-worker.service
+.fi
+.RE
 .SH SEE ALSO
+.BR pg_dump (1),
 .BR systemctl (1),
 .BR systemd.exec (5)
 .SH LICENSE

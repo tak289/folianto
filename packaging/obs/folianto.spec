@@ -27,6 +27,7 @@ BuildRequires:  systemd-rpm-macros
 Requires(pre):  shadow
 Requires:       glibc >= 2.28
 Recommends:     postgresql-server >= 16
+Recommends:     postgresql
 Recommends:     tesseract-ocr
 Recommends:     tesseract-ocr-traineddata-german
 

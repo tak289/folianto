@@ -1,5 +1,12 @@
 # Folianto with Docker Compose. Run from this folder:
 #   cp .env.example .env && docker compose up --build
+#
+# Everything worth keeping is in three folders next to this file (change them in .env):
+#   config/   settings: config/folianto/folianto.env (mounted as /etc/folianto) and
+#             config/postgres/ (PostgreSQL settings, mounted as /etc/postgresql)
+#   data/     data/postgres (the database files) and data/folianto (/var/lib/folianto)
+#   backups/  database backups made by Folianto (/var/backups/folianto)
+# Back up config/ and backups/, plus .env; the images can always be rebuilt or pulled again.
 name: folianto
 
 x-app: &app
@@ -7,11 +14,13 @@ x-app: &app
     context: ..
     dockerfile: deploy/Dockerfile
   image: folianto:dev
-  env_file: .env
   environment:
     FOLIANTO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-  # Libraries: every host folder Folianto should see MUST be mapped here, read-only (`:ro`).
   volumes:
+    - ${CONFIG_DIR:-./config}/folianto:/etc/folianto:ro
+    - ${DATA_DIR:-./data}/folianto:/var/lib/folianto
+    - ${BACKUP_DIR:-./backups}:/var/backups/folianto
+    # Libraries: every host folder Folianto should see MUST be mapped here, read-only (`:ro`).
     - ./sample-library:/libraries/sample:ro
     # - /srv/documents/manuals:/libraries/manuals:ro
     # - /srv/documents/invoices:/libraries/invoices:ro
@@ -20,9 +29,15 @@ services:
   postgres:
     image: docker.io/pgvector/pgvector:pg18-trixie
     restart: unless-stopped
-    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # Our own postgresql.conf, which reads the files in config/postgres/conf.d/.
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     volumes:
-      - postgres-data:/var/lib/postgresql
+      - ${CONFIG_DIR:-./config}/postgres:/etc/postgresql:ro
+      - ${DATA_DIR:-./data}/postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -49,6 +64,3 @@ services:
     depends_on:
       app:
         condition: service_healthy
-
-volumes:
-  postgres-data:
