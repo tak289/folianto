@@ -3,8 +3,9 @@
      1. obs_scm checks out the latest release tag and takes the build recipes from it, so the
         package always builds with the recipes of the release it packages.
      2. set_version writes the version of that tag into the spec, the .dsc and debian.changelog.
-     3. download_files fetches Source0 of the spec: the release's file tree
-        folianto-VERSION-linux-x86_64.tar.gz, attached to the GitHub release.
+     3. download_files fetches the sources of the spec: the release's file tree
+        folianto-VERSION-linux-x86_64.tar.gz, attached to the GitHub release (Source0), and
+        folianto-rpmlintrc from the release tag (Source1).
 
      The release workflow (.github/workflows/release.yml) runs these services through an OBS
      token after each release; see packaging/README.md. -->
