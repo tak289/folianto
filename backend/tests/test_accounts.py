@@ -62,6 +62,28 @@ async def test_expired_sessions_are_invalid_and_purged(db: AsyncSession) -> None
     assert await accounts.purge_expired_sessions(db) == 1
 
 
+async def test_new_users_follow_the_system_theme(db: AsyncSession) -> None:
+    user = await accounts.create_user(db, "anna", "password1")
+    assert user.theme == "system"
+
+
+async def test_set_theme(db: AsyncSession) -> None:
+    user = await accounts.create_user(db, "anna", "password1")
+    await accounts.set_theme(db, user, "dark")
+    await db.commit()
+    db.expire_all()
+    stored = await accounts.user_by_name(db, "anna")
+    assert stored is not None
+    assert stored.theme == "dark"
+
+
+async def test_set_theme_rejects_unknown_values(db: AsyncSession) -> None:
+    user = await accounts.create_user(db, "anna", "password1")
+    with pytest.raises(accounts.AccountError, match="unknown theme"):
+        await accounts.set_theme(db, user, "purple")
+    assert user.theme == "system"
+
+
 async def test_set_password_ends_sessions(db: AsyncSession) -> None:
     user = await accounts.create_user(db, "anna", "password1")
     token = await accounts.start_session(db, user, days=1)

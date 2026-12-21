@@ -57,6 +57,28 @@ async def test_change_password(client: httpx.AsyncClient, reader: User) -> None:
     await login(client, "reader", "new-password")
 
 
+async def test_theme_preference(client: httpx.AsyncClient, reader: User) -> None:
+    body = {"theme": "dark"}
+    assert (await client.put("/api/v1/session/preferences", json=body)).status_code == 401
+    await login(client, "reader", USER_PASSWORD)
+    assert (await client.get("/api/v1/session")).json()["theme"] == "system"
+    response = await client.put("/api/v1/session/preferences", json=body)
+    assert response.status_code == 200
+    assert response.json()["theme"] == "dark"
+    assert (await client.get("/api/v1/session")).json()["theme"] == "dark"
+    for theme in ("light", "system"):
+        response = await client.put("/api/v1/session/preferences", json={"theme": theme})
+        assert response.json()["theme"] == theme
+
+
+async def test_theme_preference_is_validated(client: httpx.AsyncClient, reader: User) -> None:
+    await login(client, "reader", USER_PASSWORD)
+    for body in ({"theme": "purple"}, {"theme": ""}, {}):
+        response = await client.put("/api/v1/session/preferences", json=body)
+        assert response.status_code == 422, body
+    assert (await client.get("/api/v1/session")).json()["theme"] == "system"
+
+
 async def test_admin_endpoints_need_admin(
     client: httpx.AsyncClient, admin: User, reader: User
 ) -> None:

@@ -7,6 +7,7 @@ from folianto.api.v1.deps import SESSION_COOKIE, CurrentUser, Db, SessionUser
 from folianto.api.v1.schemas import (
     LoginRequest,
     PasswordChange,
+    Preferences,
     SetupRequest,
     SetupStatus,
     UserOut,
@@ -102,3 +103,11 @@ async def change_password(body: PasswordChange, user: SessionUser, db: Db) -> No
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is wrong")
     await accounts.set_password(db, user, body.new_password)
     await db.commit()
+
+
+@router.put("/session/preferences", responses=problems(401, 403))
+async def update_preferences(body: Preferences, user: SessionUser, db: Db) -> UserOut:
+    """Change the own personal settings, such as the colour theme of the web interface."""
+    await accounts.set_theme(db, user, body.theme)
+    await db.commit()
+    return UserOut.model_validate(user)

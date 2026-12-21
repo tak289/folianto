@@ -116,6 +116,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/session/preferences': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Update Preferences
+		 * @description Change the own personal settings, such as the colour theme of the web interface.
+		 */
+		put: operations['update_preferences_api_v1_session_preferences_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/session/tokens': {
 		parameters: {
 			query?: never;
@@ -747,6 +767,18 @@ export interface components {
 			/** New Password */
 			new_password: string;
 		};
+		/**
+		 * Preferences
+		 * @description Personal settings of the logged-in user.
+		 */
+		Preferences: {
+			/**
+			 * Theme
+			 * @description Colour theme: `system` follows the browser's light or dark setting.
+			 * @enum {string}
+			 */
+			theme: 'system' | 'light' | 'dark';
+		};
 		/** Problem */
 		Problem: {
 			/** Detail */
@@ -931,6 +963,11 @@ export interface components {
 			is_admin: boolean;
 			/** Is Active */
 			is_active: boolean;
+			/**
+			 * Theme
+			 * @enum {string}
+			 */
+			theme: 'system' | 'light' | 'dark';
 			/** Groups */
 			groups: components['schemas']['GroupRef'][];
 		};
@@ -1217,6 +1254,61 @@ export interface operations {
 			};
 			/** @description Conflict */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	update_preferences_api_v1_session_preferences_put: {
+		parameters: {
+			query?: never;
+			header?: {
+				authorization?: string | null;
+			};
+			path?: never;
+			cookie?: {
+				folianto_session?: string | null;
+			};
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Preferences'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UserOut'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};

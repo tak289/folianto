@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from folianto.models import DocumentStatus
 from folianto.security import MIN_PASSWORD_LENGTH
 
+Theme = Literal["system", "light", "dark"]
 Username = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
 Password = Field(min_length=MIN_PASSWORD_LENGTH, max_length=1024)
 
@@ -56,7 +57,16 @@ class UserOut(BaseModel):
     source: Literal["local", "ldap", "oauth"]
     is_admin: bool
     is_active: bool
+    theme: Theme
     groups: list[GroupRef]
+
+
+class Preferences(BaseModel):
+    """Personal settings of the logged-in user."""
+
+    theme: Theme = Field(
+        description="Colour theme: `system` follows the browser's light or dark setting."
+    )
 
 
 class UserCreate(BaseModel):
