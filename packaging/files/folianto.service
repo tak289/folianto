@@ -8,6 +8,8 @@ After=network-online.target postgresql.service
 Type=exec
 User=folianto
 Group=folianto
+# Defaults for the packaged layout; folianto.env can override them.
+Environment=FOLIANTO_BACKUP_DIR=/var/backups/folianto
 EnvironmentFile=/etc/folianto/folianto.env
 WorkingDirectory=/var/lib/folianto
 ExecStartPre=/usr/bin/folianto migrate
@@ -19,6 +21,9 @@ RestartSec=5s
 # documents in library folders are never modified.
 StateDirectory=folianto
 StateDirectoryMode=0750
+# Backups (created by systemd-tmpfiles). For another FOLIANTO_BACKUP_DIR, add a drop-in with
+# ReadWritePaths= for it (systemctl edit folianto.service folianto-worker.service).
+ReadWritePaths=-/var/backups/folianto
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes

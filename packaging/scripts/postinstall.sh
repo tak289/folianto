@@ -13,7 +13,7 @@ fi
 if command -v systemd-tmpfiles >/dev/null 2>&1; then
     systemd-tmpfiles --create folianto.conf
 else
-    install -d -m 0750 -o folianto -g folianto /var/lib/folianto
+    install -d -m 0750 -o folianto -g folianto /var/lib/folianto /var/backups/folianto
 fi
 
 # Debian packages ship no byte code (Debian policy); compile it here, as dh_python3 does.

@@ -10,6 +10,7 @@ site_dir: site
 
 nav:
   - Overview: index.md
+  - Folders, configuration and backups: operations.md
   - Connecting agents (MCP): agents.md
   - Architecture: architecture.md
   - API reference: api.md
