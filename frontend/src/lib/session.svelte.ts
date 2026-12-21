@@ -2,6 +2,7 @@
 
 import { api, call, type User } from '#lib/api/client.ts';
 import { getLogger } from '#lib/logger.ts';
+import { themeController } from '#lib/theme.ts';
 
 const log = getLogger('session');
 
@@ -17,6 +18,7 @@ export async function loadSession(): Promise<void> {
 	session.setupRequired = setup.setup_required;
 	const { data } = await api.GET('/api/v1/session');
 	session.user = data ?? null;
+	if (session.user) themeController().set(session.user.theme);
 	session.loaded = true;
 	log.debug('session loaded', { user: session.user?.username, setup: setup.setup_required });
 }
@@ -24,5 +26,7 @@ export async function loadSession(): Promise<void> {
 export function setUser(user: User | null): void {
 	session.user = user;
 	session.setupRequired = false;
+	// The server keeps the user's theme; the cached one only bridges the time until login.
+	if (user) themeController().set(user.theme);
 	log.info(user ? `logged in as ${user.username}` : 'logged out');
 }

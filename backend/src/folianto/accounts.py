@@ -14,6 +14,9 @@ log = logging.getLogger(__name__)
 
 SETUP_KEY = "setup_completed"
 
+# Colour themes of the web interface; "system" follows the browser's light or dark setting.
+THEMES = ("system", "light", "dark")
+
 
 class AccountError(Exception):
     """A request that conflicts with existing accounts (duplicate name, setup done, ...)."""
@@ -76,6 +79,15 @@ async def set_password(db: AsyncSession, user: User, password: str) -> None:
     await db.execute(delete(Session).where(Session.user_id == user.id))
     await db.flush()
     log.info("password changed", extra={"user": user.username})
+
+
+async def set_theme(db: AsyncSession, user: User, theme: str) -> None:
+    """Change the colour theme the web interface uses for this user."""
+    if theme not in THEMES:
+        raise AccountError(f"unknown theme: {theme}")
+    user.theme = theme
+    await db.flush()
+    log.info("theme changed", extra={"user": user.username, "theme": untrusted(theme)})
 
 
 async def authenticate(db: AsyncSession, username: str, password: str) -> User | None:

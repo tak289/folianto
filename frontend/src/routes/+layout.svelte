@@ -5,6 +5,7 @@
 	import { api } from '#lib/api/client.ts';
 	import { captureGlobalErrors, getLogger, initLogging } from '#lib/logger.ts';
 	import { loadSession, session, setUser } from '#lib/session.svelte.ts';
+	import { themeController } from '#lib/theme.ts';
 
 	let { children } = $props();
 
@@ -21,6 +22,7 @@
 
 	initLogging(new URL(location.href), localStorage);
 	captureGlobalErrors(window);
+	themeController();
 
 	const ready = loadSession().catch((cause: unknown) => {
 		failure = cause instanceof Error ? cause.message : String(cause);
@@ -86,15 +88,49 @@
 </div>
 
 <style>
+	/* All colours of the interface, per theme (data-theme is set by src/lib/theme.ts and the
+	   inline script in app.html). Text pairs meet WCAG AA (4.5:1), borders of form fields and
+	   focus rings 3:1. */
 	:global(:root) {
+		color-scheme: light;
+		--bg: #fbfaf8;
+		--surface: #ffffff;
+		--text: #222222;
+		--muted: #6b6560;
+		--border: #d9d4cc;
+		--field-bg: #ffffff;
+		--field-border: #8c847a;
 		--accent: #8a4b14;
 		--accent-light: #f6ebe0;
-		--border: #d9d4cc;
-		--muted: #6b6560;
+		--on-accent: #ffffff;
 		--danger: #a4262c;
+		--focus: #8a4b14;
+		--mark-bg: #ffe08a;
+		--warn-bg: #fff6e0;
+		--error-bg: #fde8e8;
+		--viewer-bg: #525659;
 		font-family: system-ui, sans-serif;
-		color: #222;
-		background: #fbfaf8;
+		color: var(--text);
+		background: var(--bg);
+	}
+	:global(:root[data-theme='dark']) {
+		color-scheme: dark;
+		--bg: #1b1916;
+		--surface: #25221e;
+		--text: #ece7df;
+		--muted: #aaa39a;
+		--border: #45403a;
+		--field-bg: #2c2924;
+		--field-border: #7d756b;
+		--accent: #e6a96b;
+		--accent-light: #3d2f21;
+		--on-accent: #1b1916;
+		--danger: #ff9089;
+		--focus: #e6a96b;
+		--mark-bg: #6e5a14;
+		--warn-bg: #3b3119;
+		--error-bg: #452624;
+		--viewer-bg: #3a3b3d;
 	}
 	:global(body) {
 		margin: 0;
@@ -110,22 +146,40 @@
 	:global(input, select, textarea, button) {
 		font: inherit;
 	}
-	:global(input:not([type='checkbox']), select, textarea) {
+	/* Form fields get both colours explicitly: browsers draw them with system colours, which
+	   can be light text from a dark desktop theme on the background set here. */
+	:global(input:not([type='checkbox']):not([type='radio']), select, textarea) {
 		padding: 0.45rem 0.6rem;
-		border: 1px solid var(--border);
+		border: 1px solid var(--field-border);
 		border-radius: 4px;
-		background: white;
+		background: var(--field-bg);
+		color: var(--text);
+	}
+	:global(option, optgroup) {
+		background: var(--field-bg);
+		color: var(--text);
+	}
+	:global(::placeholder) {
+		color: var(--muted);
+		opacity: 1;
+	}
+	:global(input[type='checkbox'], input[type='radio']) {
+		accent-color: var(--accent);
+	}
+	:global(:focus-visible) {
+		outline: 2px solid var(--focus);
+		outline-offset: 2px;
 	}
 	:global(button) {
 		padding: 0.45rem 0.9rem;
 		border: 1px solid var(--accent);
 		border-radius: 4px;
 		background: var(--accent);
-		color: white;
+		color: var(--on-accent);
 		cursor: pointer;
 	}
 	:global(button.secondary) {
-		background: white;
+		background: var(--surface);
 		color: var(--accent);
 	}
 	:global(button.link) {
@@ -137,7 +191,7 @@
 	}
 	:global(button.danger) {
 		border-color: var(--danger);
-		background: white;
+		background: var(--surface);
 		color: var(--danger);
 	}
 	:global(button:disabled) {
@@ -170,7 +224,8 @@
 		gap: 0.25rem;
 	}
 	:global(mark) {
-		background: #ffe08a;
+		background: var(--mark-bg);
+		color: var(--text);
 		padding: 0 1px;
 	}
 	.app {
@@ -184,7 +239,7 @@
 		gap: 1.5rem;
 		padding: 0.6rem 1rem;
 		border-bottom: 1px solid var(--border);
-		background: white;
+		background: var(--surface);
 	}
 	.brand {
 		font-weight: 700;

@@ -110,7 +110,7 @@
 		position: relative;
 		flex: 1;
 		min-height: 0;
-		background: #525659;
+		background: var(--viewer-bg);
 	}
 	.viewer-container {
 		position: absolute;
@@ -123,7 +123,7 @@
 		top: 1rem;
 		left: 50%;
 		transform: translateX(-50%);
-		background: white;
+		background: var(--surface);
 		padding: 0.5rem 1rem;
 		border-radius: 4px;
 	}

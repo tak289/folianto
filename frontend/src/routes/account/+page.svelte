@@ -6,6 +6,7 @@
 	import { formatDate } from '#lib/format.ts';
 	import { getLogger } from '#lib/logger.ts';
 	import { session, setUser } from '#lib/session.svelte.ts';
+	import { THEMES, themeController, type Theme } from '#lib/theme.ts';
 
 	const log = getLogger('tokens');
 	const endpoint = mcpUrl(location.origin);
@@ -55,6 +56,27 @@
 
 	void loadTokens();
 
+	const themeLabels: Record<Theme, string> = {
+		system: 'Same as the browser',
+		light: 'Light',
+		dark: 'Dark'
+	};
+	let theme = $state<Theme>(session.user?.theme ?? themeController().theme);
+	let themeError = $state('');
+
+	async function chooseTheme(): Promise<void> {
+		themeError = '';
+		const previous = themeController().theme;
+		themeController().set(theme);
+		try {
+			session.user = await call(api.PUT('/api/v1/session/preferences', { body: { theme } }));
+		} catch (cause) {
+			themeError = cause instanceof Error ? cause.message : String(cause);
+			theme = previous;
+			themeController().set(previous);
+		}
+	}
+
 	let current = $state('');
 	let next = $state('');
 	let error = $state('');
@@ -88,6 +110,27 @@
 					.join(', ')}.{/if}
 		</p>
 	{/if}
+	<h2>Appearance</h2>
+	<fieldset class="themes">
+		<legend>Colour theme</legend>
+		{#each THEMES as value (value)}
+			<label>
+				<input
+					type="radio"
+					name="theme"
+					{value}
+					bind:group={theme}
+					onchange={chooseTheme}
+				/>
+				{themeLabels[value]}
+			</label>
+		{/each}
+	</fieldset>
+	<p class="muted">
+		“Same as the browser” follows the light or dark setting of your browser or system.
+	</p>
+	{#if themeError}<p role="alert">{themeError}</p>{/if}
+
 	<h2>Access tokens for agents</h2>
 	<p>
 		AI agents and scripts read your libraries with a personal access token through the MCP
@@ -190,10 +233,24 @@
 	pre {
 		white-space: pre-wrap;
 		word-break: break-all;
-		background: white;
+		background: var(--surface);
 		padding: 0.5rem;
 		border: 1px solid var(--border);
 		border-radius: 4px;
+	}
+	.themes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1.2rem;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		padding: 0.5rem 1rem 0.7rem;
+		margin: 0;
+	}
+	.themes label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 	}
 	.row {
 		display: flex;

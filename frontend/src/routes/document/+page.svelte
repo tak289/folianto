@@ -113,7 +113,7 @@
 		padding: 0.4rem 1rem;
 		margin: 0;
 		border-bottom: 1px solid var(--border);
-		background: white;
+		background: var(--surface);
 	}
 	.bar button {
 		padding: 0.2rem 0.6rem;

@@ -73,6 +73,8 @@ class User(Base):
     source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Colour theme of the web interface: "system" (follow the browser), "light" or "dark".
+    theme: Mapped[str] = mapped_column(String(8), default="system", server_default="system")
     created_at: Mapped[datetime] = _now()
     groups: Mapped[list["Group"]] = relationship(
         secondary=user_groups, back_populates="users", lazy="selectin"

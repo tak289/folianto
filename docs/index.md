@@ -10,6 +10,8 @@ searchable, and serves them in the browser with per-library access control.
 - **Full-text search.** Every page is indexed in the language of its document, so a search
   finds word forms. Results show a thumbnail of the first page and highlighted snippets, and
   open the document at the matching page.
+- **Light and dark.** The web interface follows the browser's light or dark setting, or a
+  theme each user chooses under **Account → Appearance**.
 - **API first.** Everything the web interface does is available through a versioned HTTP API;
   see the [API reference](api.md).
 - **For AI agents.** An MCP server lets agents search and read your documents with your
