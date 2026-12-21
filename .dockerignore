@@ -8,6 +8,9 @@
 frontend/build
 frontend/.svelte-kit
 deploy/.env
+deploy/config
+deploy/data
+deploy/backups
 deploy/sample-library
 .git
 .run

@@ -36,7 +36,13 @@ docker compose -f deploy/compose.yaml up --build
 Open <http://localhost:8000>.
 
 Document folders are added as **read-only volumes** in `deploy/compose.yaml`; every host folder
-Folianto should see must be mapped there.
+Folianto should see must be mapped there. Folianto runs as its own user (id 990), which needs read access to
+them; see [read access to document folders](docs/operations.md#read-access-to-document-folders).
+
+Configuration, data and backups live in three folders next to the compose file: `config/`
+(Folianto's `folianto.env` and PostgreSQL's settings), `data/` (the database files) and
+`backups/`. See [docs/operations.md](docs/operations.md) for the layout, PostgreSQL tuning and
+how to move a 0.9.0 installation from the named volume.
 
 ## First steps
 
@@ -80,9 +86,20 @@ sudo systemctl enable --now folianto.service folianto-worker.service
 
 See `man folianto` and [packaging/README.md](packaging/README.md) for details.
 
+## Folders and backups
+
+Folianto uses the usual Linux folders, natively and in the container: configuration in
+`/etc/folianto/folianto.env`, its own data in `/var/lib/folianto` and backups in
+`/var/backups/folianto`. Everything else is in PostgreSQL. Under **Administration → Backups**,
+administrators make, download and delete backups of the database (`pg_dump`) and can switch on
+scheduled backups (daily or weekly, keeping the newest ones); `folianto restore` brings a backup
+back. See
+[docs/operations.md](docs/operations.md).
+
 ## Configuration
 
-Settings are environment variables (or a `.env` file in the working directory):
+Settings are environment variables, or lines in `.env` in the working directory or in
+`/etc/folianto/folianto.env` (in this order of precedence):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -101,6 +118,10 @@ Settings are environment variables (or a `.env` file in the working directory):
 | `FOLIANTO_PUBLIC_URL` | – | public base URL (used in OAuth metadata) |
 | `FOLIANTO_OAUTH_*` | – | external identity provider for agents, see [docs/agents.md](docs/agents.md) |
 | `FOLIANTO_MCP_RATE_LIMIT_PER_MINUTE` | `120` | MCP requests per user and minute |
+| `FOLIANTO_CONFIG_FILE` | `/etc/folianto/folianto.env` | configuration file |
+| `FOLIANTO_DATA_DIR` | `/var/lib/folianto` (systemd state directory) | Folianto's own files |
+| `FOLIANTO_BACKUP_DIR` | `/var/backups/folianto` | backups of the database |
+| `FOLIANTO_PG_DUMP`, `FOLIANTO_PG_RESTORE` | `pg_dump`, `pg_restore` | PostgreSQL client programs for backups |
 
 For troubleshooting in the browser, open any page with `?debug=1` (or use the switch on the
 **About** page). The About page lists the recent log messages and copies them as a report.
@@ -157,6 +178,7 @@ PostgreSQL 16+ (or just the `postgres` service from the compose file).
 
 ```sh
 make install                                      # backend and frontend dependencies
+cp deploy/.env.example deploy/.env
 docker compose -f deploy/compose.yaml up -d postgres
 export FOLIANTO_DATABASE_URL=postgresql+psycopg://folianto:change-me@localhost:5432/folianto
 cd backend && uv run folianto migrate && cd ..
@@ -173,7 +195,7 @@ Tests that need a database are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 |---|---|
 | `backend/` | Python package `folianto`: API (FastAPI), database, jobs, document processing |
 | `frontend/` | Web interface (SvelteKit, TypeScript), built to static files |
-| `deploy/` | Dockerfile and Docker Compose setup |
+| `deploy/` | Dockerfile and Docker Compose setup, with the `config/` templates |
 | `packaging/` | deb, rpm and Arch Linux packages, with container-based installation tests |
 | `docs/` | Architecture and design notes |
 

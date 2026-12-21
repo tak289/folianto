@@ -21,6 +21,8 @@ Installation with Docker Compose or the Debian, openSUSE and Arch Linux packages
 and configuration are described in the
 [README](https://github.com/tak289/folianto#readme). The packages are documented in
 [packaging/README.md](https://github.com/tak289/folianto/blob/main/packaging/README.md).
+Where Folianto keeps its configuration and data, how to tune PostgreSQL and how backups work is
+described in [Folders, configuration and backups](operations.md).
 
 ## Contributing
 

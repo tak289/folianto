@@ -45,6 +45,8 @@ getent passwd folianto >/dev/null || fail "system user folianto missing"
 ok "system user: $(getent passwd folianto)"
 [ "$(stat -c '%U:%G %a' /var/lib/folianto)" = "folianto:folianto 750" ] || fail "state directory"
 ok "state directory /var/lib/folianto"
+[ "$(stat -c '%U:%G %a' /var/backups/folianto)" = "folianto:folianto 750" ] || fail "backup directory"
+ok "backup directory /var/backups/folianto"
 [ "$(stat -c '%U %a' /etc/folianto/folianto.env)" = "root 600" ] || fail "configuration file mode"
 ok "configuration /etc/folianto/folianto.env (root, 0600)"
 for file in /usr/share/man/man1/folianto.1.gz /usr/lib/systemd/system/folianto.service \

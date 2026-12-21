@@ -85,7 +85,7 @@ The spec and the Debian files are tested with `rpmbuild` (openSUSE Leap 16.0) an
 | `/usr/lib/systemd/system/folianto.service` | web server (runs `folianto migrate` before start) |
 | `/usr/lib/systemd/system/folianto-worker.service` | background job worker |
 | `/usr/lib/sysusers.d/folianto.conf` | system user `folianto` |
-| `/usr/lib/tmpfiles.d/folianto.conf` | state directory `/var/lib/folianto` |
+| `/usr/lib/tmpfiles.d/folianto.conf` | state directory `/var/lib/folianto`, backup directory `/var/backups/folianto` |
 | `/usr/share/man/man1/folianto.1.gz` | manual page |
 | `/usr/share/doc/folianto/` | README, third-party licenses, changelog (deb: `copyright`) |
 | `/usr/share/licenses/folianto/LICENSE` | license (rpm, Arch) |
@@ -103,7 +103,7 @@ below `/usr` at runtime.
 
 The services run as the unprivileged user `folianto` with a strict sandbox: the whole file system
 is read-only for them (`ProtectSystem=strict`, `ProtectHome=read-only`), except the state
-directory. This enforces that documents in library folders can never be modified.
+directory `/var/lib/folianto` and the backup directory `/var/backups/folianto`. This enforces that documents in library folders can never be modified.
 
 Services are not started on installation, because the database connection must be configured
 first; see `man folianto`. Upgrades restart running services.

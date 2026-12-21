@@ -28,6 +28,7 @@ depends:
   - /bin/sh
 recommends:
   - postgresql
+  - postgresql-client
   - tesseract-ocr
   - tesseract-ocr-deu
 
@@ -47,6 +48,7 @@ overrides:
       - libz.so.1()(64bit)
     recommends:
       - postgresql-server
+      - postgresql
       - tesseract
   archlinux:
     depends:
@@ -54,6 +56,7 @@ overrides:
       - gcc-libs
       - zlib
     recommends:
+      - postgresql
       - tesseract
       - tesseract-data-deu
       - tesseract-data-eng
