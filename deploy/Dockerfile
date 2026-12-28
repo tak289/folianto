@@ -10,7 +10,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Stage 2: install the backend into a virtual environment ----------------
-FROM docker.io/library/python:3.13-slim AS backend
+FROM docker.io/library/python:3.14-slim AS backend
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/folianto
 WORKDIR /src/backend
@@ -20,7 +20,7 @@ COPY backend/ ./
 RUN uv sync --locked --no-dev --no-editable
 
 # --- Stage 3: runtime --------------------------------------------------------
-FROM docker.io/library/python:3.13-slim
+FROM docker.io/library/python:3.14-slim
 # - Tesseract with German and English language data, for OCR of scans
 # - time zone data, for the time zone of scheduled backups
 # - pg_dump and pg_restore for backups. They must not be older than the PostgreSQL server, so
