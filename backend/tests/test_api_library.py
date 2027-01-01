@@ -63,6 +63,10 @@ async def test_library_administration(
 
     # The scan queued on creation is still waiting, so no second one is queued.
     assert (await http.post(f"/api/v1/libraries/{library['id']}/scan")).json() == {"queued": False}
+    confirmed = await http.post(
+        f"/api/v1/libraries/{library['id']}/scan", params={"allow_empty": True}
+    )
+    assert confirmed.json() == {"queued": True}
     assert (await http.post("/api/v1/libraries/999/scan")).status_code == 404
     assert (await http.delete(f"/api/v1/libraries/{library['id']}")).status_code == 204
     assert (await http.get("/api/v1/libraries")).json() == []

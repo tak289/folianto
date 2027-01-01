@@ -157,6 +157,13 @@ class LibraryFolder(Base):
     library_id: Mapped[int] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"))
     path: Mapped[str] = mapped_column(Text)
     last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Why the last scan was not possible or not complete.
+    scan_problem: Mapped[str | None] = mapped_column(Text)
+    # The folder is suddenly empty: an administrator has to confirm that before the scanner
+    # removes its documents.
+    scan_needs_confirmation: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     library: Mapped[Library] = relationship(back_populates="folders")
 
 

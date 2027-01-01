@@ -1,6 +1,8 @@
 """Libraries: list for readers, manage for administrators."""
 
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
 
 from folianto import jobs, libraries
 from folianto.api.v1.deps import AdminUser, CurrentUser, Db
@@ -74,7 +76,14 @@ async def delete_library(library_id: int, _: AdminUser, db: Db) -> None:
 
 
 @router.post("/libraries/{library_id}/scan", responses=NOT_FOUND)
-async def scan_library(library_id: int, _: AdminUser, db: Db) -> ScanQueued:
+async def scan_library(
+    library_id: int,
+    _: AdminUser,
+    db: Db,
+    allow_empty: Annotated[
+        bool, Query(description="Remove the documents of folders that are now empty.")
+    ] = False,
+) -> ScanQueued:
     """Queue a scan of the library's folders for new, changed and removed documents."""
     await get_or_404(db, Library, library_id)
-    return ScanQueued(queued=await jobs.defer_scan(library_id))
+    return ScanQueued(queued=await jobs.defer_scan(library_id, allow_empty=allow_empty))

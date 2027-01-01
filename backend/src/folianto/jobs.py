@@ -28,7 +28,7 @@ def scan_cron(minutes: int) -> str:
 
 
 @app.task(name="folianto.scan_library", queue="scan")
-async def scan_library(library_id: int) -> int:
+async def scan_library(library_id: int, allow_empty: bool = False) -> int:
     """Scan all folders of a library and queue the new and changed documents for indexing."""
     async with session_scope() as db:
         library = await db.get(Library, library_id)
@@ -37,7 +37,7 @@ async def scan_library(library_id: int) -> int:
             return 0
         to_index: list[int] = []
         for folder in library.folders:
-            to_index += (await scan_folder(db, folder)).to_index
+            to_index += (await scan_folder(db, folder, allow_empty=allow_empty)).to_index
     for document_id in to_index:
         await defer_indexing(document_id)
     log.info("library scanned", extra={"library": library.name, "queued": len(to_index)})
@@ -166,11 +166,14 @@ async def scan_all(timestamp: int) -> None:
         await defer_embedding(document_id)
 
 
-async def defer_scan(library_id: int) -> bool:
+async def defer_scan(library_id: int, *, allow_empty: bool = False) -> bool:
     """Queue a scan of a library. Returns False if one is already waiting."""
+    # A waiting normal scan must not swallow one that also confirms empty folders.
+    options = {"allow_empty": True} if allow_empty else {}
+    lock = f"scan-{library_id}" + ("-allow-empty" if allow_empty else "")
     try:
-        await scan_library.configure(queueing_lock=f"scan-{library_id}").defer_async(
-            library_id=library_id
+        await scan_library.configure(queueing_lock=lock).defer_async(
+            library_id=library_id, **options
         )
     except procrastinate.exceptions.AlreadyEnqueued:
         return False

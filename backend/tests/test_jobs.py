@@ -27,6 +27,19 @@ async def test_defer_scan_only_once(queue: testing.InMemoryConnector) -> None:
     assert (job["task_name"], job["args"]) == ("folianto.scan_library", {"library_id": 7})
 
 
+async def test_confirmed_scan_is_queued_next_to_a_normal_one(
+    queue: testing.InMemoryConnector,
+) -> None:
+    async with jobs.app.open_async():
+        assert await jobs.defer_scan(7) is True
+        assert await jobs.defer_scan(7, allow_empty=True) is True
+        assert await jobs.defer_scan(7, allow_empty=True) is False
+    assert [job["args"] for job in queue.jobs.values()] == [
+        {"library_id": 7},
+        {"library_id": 7, "allow_empty": True},
+    ]
+
+
 async def test_defer_indexing_only_once(queue: testing.InMemoryConnector) -> None:
     async with jobs.app.open_async():
         await jobs.defer_indexing(3)
