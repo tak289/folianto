@@ -4,11 +4,14 @@
 	import { api, call, fileUrl, type DocumentInfo } from '#lib/api/client.ts';
 	import PdfViewer from '#lib/components/PdfViewer.svelte';
 	import { documentName, formatBytes, formatDate } from '#lib/format.ts';
+	import { withQuery } from '#lib/links.ts';
 	import { queryTerms } from '#lib/snippet.ts';
 
 	const id = Number(page.url.searchParams.get('id'));
 	const startPage = Number(page.url.searchParams.get('page') ?? 1) || 1;
 	const query = page.url.searchParams.get('q') ?? '';
+	const library = page.url.searchParams.get('library') ?? '';
+	const back = backLink();
 
 	let current = $state(startPage);
 	let pages = $state(0);
@@ -19,6 +22,11 @@
 	const info: Promise<DocumentInfo> = call(
 		api.GET('/api/v1/documents/{document_id}', { params: { path: { document_id: id } } })
 	);
+
+	/** Back to the search results or the list of documents, for the same library. */
+	function backLink(): string {
+		return withQuery(query ? resolve('/') : resolve('/documents'), { q: query, library });
+	}
 
 	function pageChanged(number: number, count: number): void {
 		current = number;
@@ -44,23 +52,52 @@
 		<p class="bar">Loading…</p>
 	{:then doc}
 		<div class="bar">
-			<a href={query ? `${resolve('/')}?q=${encodeURIComponent(query)}` : resolve('/')}>
-				← Back
-			</a>
+			<a href={back}>← Back</a>
 			<strong class="title" title={doc.path}>{documentName(doc)}</strong>
 			<form onsubmit={jump} class="pager">
-				<button type="button" class="secondary" onclick={() => viewer?.goTo(current - 1)}>
+				<button
+					type="button"
+					class="secondary"
+					aria-label="Previous page"
+					disabled={current <= 1}
+					onclick={() => viewer?.goTo(current - 1)}
+				>
 					‹
 				</button>
 				<input bind:value={pageInput} aria-label="Page" size="4" />
 				<span class="muted">/ {pages || doc.page_count || '?'}</span>
-				<button type="button" class="secondary" onclick={() => viewer?.goTo(current + 1)}>
+				<button
+					type="button"
+					class="secondary"
+					aria-label="Next page"
+					disabled={pages > 0 && current >= pages}
+					onclick={() => viewer?.goTo(current + 1)}
+				>
 					›
 				</button>
 			</form>
-			<button type="button" class="secondary" onclick={() => viewer?.zoom(1 / 1.2)}>−</button>
-			<button type="button" class="secondary" onclick={() => viewer?.zoom(1.2)}>+</button>
-			<button type="button" class="secondary" onclick={() => (showInfo = !showInfo)}>
+			<button
+				type="button"
+				class="secondary"
+				aria-label="Zoom out"
+				onclick={() => viewer?.zoom(1 / 1.2)}
+			>
+				−
+			</button>
+			<button
+				type="button"
+				class="secondary"
+				aria-label="Zoom in"
+				onclick={() => viewer?.zoom(1.2)}
+			>
+				+
+			</button>
+			<button
+				type="button"
+				class="secondary"
+				aria-expanded={showInfo}
+				onclick={() => (showInfo = !showInfo)}
+			>
 				Info
 			</button>
 			<a href={fileUrl(doc.id)} download>Download</a>

@@ -5,6 +5,7 @@
 	import { api, call, type Library, type SearchHit } from '#lib/api/client.ts';
 	import { documentName } from '#lib/format.ts';
 	import { latestOnly } from '#lib/latest.ts';
+	import { withQuery } from '#lib/links.ts';
 	import { getLogger } from '#lib/logger.ts';
 	import { addHits, groupHits } from '#lib/results.ts';
 	import { snippetParts } from '#lib/snippet.ts';
@@ -84,12 +85,12 @@
 	}
 
 	function documentLink(hit: SearchHit): string {
-		const params = new URLSearchParams({
-			id: String(hit.document.id),
-			page: String(hit.page),
-			q: searched
+		return withQuery(resolve('/document'), {
+			id: hit.document.id,
+			page: hit.page,
+			q: searched,
+			library: search.library
 		});
-		return `${resolve('/document')}?${params}`;
 	}
 
 	if (page.url.searchParams.get('q')) start();
@@ -120,9 +121,20 @@
 
 	{#if error}<p role="alert">{error}</p>{/if}
 
-	{#if searched && !busy && hits.length === 0 && !error}
-		<p>No pages contain “{searched}”.</p>
-	{/if}
+	<!-- Read out by screen readers when it changes. -->
+	<p role="status" class="muted">
+		{#if busy}
+			Searching…
+		{:else if searched && !error}
+			{#if hits.length === 0}
+				No pages contain “{searched}”.
+			{:else}
+				{hits.length}{more ? ' or more' : ''}
+				{hits.length === 1 ? 'page' : 'pages'} in {groups.length}
+				{groups.length === 1 ? 'document' : 'documents'}
+			{/if}
+		{/if}
+	</p>
 
 	<ol class="results">
 		{#each groups as group (group.document.id)}

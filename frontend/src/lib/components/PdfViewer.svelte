@@ -114,7 +114,7 @@
 </script>
 
 <div class="frame">
-	{#if loading}<p class="status">Loading document…</p>{/if}
+	{#if loading}<p class="status" role="status">Loading document…</p>{/if}
 	{#if error}<p class="status" role="alert">The document cannot be shown: {error}</p>{/if}
 	<div class="viewer-container" bind:this={container}>
 		<div class="pdfViewer"></div>
