@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.config import Settings
+from folianto.db import session_scope
 
 log = logging.getLogger(__name__)
 
@@ -28,10 +29,18 @@ MAX_HALFVEC_INDEX = 4000
 EXACT_PAGES = 5000  # comparing this many embeddings takes a few hundredths of a second
 MIN_CANDIDATES = 200
 MAX_CANDIDATES = 1000  # limit of hnsw.ef_search
+# Answers about the text itself. Others (wrong key, unknown model, overload) concern all texts.
+TEXT_REJECTED = {400, 413, 422}
+MIN_CHARS = 100  # a text is not shortened below this length
+PROBE = "dimension probe"
 
 
 class SemanticSearchError(Exception):
     """Semantic search is not configured, or the embedding service failed."""
+
+
+class TextRejectedError(SemanticSearchError):
+    """The embedding service does not accept a text, usually because it is too long."""
 
 
 class Embedder(Protocol):
@@ -64,6 +73,9 @@ class OpenAIEmbedder:
             else:
                 async with httpx.AsyncClient(timeout=120) as http:
                     response = await http.post(self.url, json=body, headers=self._headers)
+            # llama.cpp answers 500 "input is too large to process".
+            if response.status_code in TEXT_REJECTED or "too large" in response.text[:1000]:
+                raise TextRejectedError(f"embedding service rejected the text: {response.text}")
             response.raise_for_status()
             data = sorted(response.json()["data"], key=lambda item: item["index"])
             vectors = [[float(x) for x in item["embedding"]] for item in data]
@@ -104,6 +116,12 @@ async def table_dimensions(db: AsyncSession) -> int | None:
     return int(row) if row is not None else None
 
 
+REQUIRED_EMBEDDING_SQL = text(
+    "SELECT attnotnull FROM pg_attribute "
+    "WHERE attrelid = to_regclass('page_embeddings') AND attname = 'embedding'"
+)
+
+
 async def ensure_schema(db: AsyncSession, embedder: Embedder) -> int:
     """Create the extension and the embedding table for the model; return its dimension.
 
@@ -112,7 +130,7 @@ async def ensure_schema(db: AsyncSession, embedder: Embedder) -> int:
     """
     if not await vector_available(db):
         raise SemanticSearchError("the PostgreSQL extension pgvector is not installed")
-    dimensions = len((await embedder.embed(["dimension probe"]))[0])
+    dimensions = len((await embedder.embed([PROBE]))[0])
     try:
         async with db.begin_nested():
             await db.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
@@ -136,13 +154,15 @@ async def ensure_schema(db: AsyncSession, embedder: Embedder) -> int:
                 " document_id integer NOT NULL,"
                 " number integer NOT NULL,"
                 " model text NOT NULL,"
-                f" embedding vector({dimensions}) NOT NULL,"
+                f" embedding vector({dimensions}),"  # NULL: the model does not accept the text
                 " PRIMARY KEY (document_id, number),"
                 " FOREIGN KEY (document_id, number) REFERENCES pages (document_id, number)"
                 " ON DELETE CASCADE)"
             )
         )
         await _create_index(db, dimensions)
+    elif await db.scalar(REQUIRED_EMBEDDING_SQL):  # created by version 0.13 or older
+        await db.execute(text("ALTER TABLE page_embeddings ALTER embedding DROP NOT NULL"))
     removed = await db.execute(
         text("DELETE FROM page_embeddings WHERE model <> :model"), {"model": embedder.model}
     )
@@ -200,34 +220,78 @@ PENDING_PAGES = text(
 )
 
 
-async def embed_document(
-    db: AsyncSession, document_id: int, embedder: Embedder, max_chars: int
-) -> int:
-    """Compute the missing embeddings of a document's pages. Returns how many were stored."""
-    pages = (await db.execute(PENDING_PAGES, {"document_id": document_id})).all()
+# The text may have been replaced while the embedding was computed. The row stays locked until
+# the embedding is stored, so that replacing the page afterwards removes the embedding too.
+STORE_EMBEDDING = text(
+    """
+    INSERT INTO page_embeddings (document_id, number, model, embedding)
+    SELECT p.document_id, p.number, :model, CAST(:embedding AS vector) FROM pages p
+    WHERE p.document_id = :document_id AND p.number = :number AND p.text = :text
+    FOR KEY SHARE
+    ON CONFLICT DO NOTHING
+    """
+)
+
+
+async def embed_document(document_id: int, embedder: Embedder, max_chars: int) -> int:
+    """Compute the missing embeddings of a document's pages. Returns how many pages were done.
+
+    Every batch is stored on its own: a large document takes long, and a failure or restart
+    must not throw away what is finished. No transaction is open while the service computes.
+    """
+    async with session_scope() as db:
+        pages = (await db.execute(PENDING_PAGES, {"document_id": document_id})).all()
     for start in range(0, len(pages), BATCH_SIZE):
         batch = pages[start : start + BATCH_SIZE]
-        vectors = await embedder.embed([row.text[:max_chars] for row in batch])
-        await db.execute(
-            text(
-                "INSERT INTO page_embeddings (document_id, number, model, embedding) "
-                "VALUES (:document_id, :number, :model, CAST(:embedding AS vector)) "
-                "ON CONFLICT DO NOTHING"
-            ),
-            [
-                {
-                    "document_id": document_id,
-                    "number": row.number,
-                    "model": embedder.model,
-                    "embedding": vector_literal(vector),
-                }
-                for row, vector in zip(batch, vectors, strict=True)
-            ],
-        )
-    await db.flush()
+        vectors = await _embed_pages(embedder, [row.text[:max_chars] for row in batch])
+        async with session_scope() as db:
+            await db.execute(
+                STORE_EMBEDDING,
+                [
+                    {
+                        "document_id": document_id,
+                        "number": row.number,
+                        "text": row.text,
+                        "model": embedder.model,
+                        "embedding": vector_literal(vector) if vector is not None else None,
+                    }
+                    for row, vector in zip(batch, vectors, strict=True)
+                ],
+            )
+        skipped = [row.number for row, vector in zip(batch, vectors, strict=True) if vector is None]
+        if skipped:
+            log.warning(
+                "the embedding service does not accept the text of these pages",
+                extra={"document": document_id, "pages": skipped},
+            )
     if pages:
         log.info("document embedded", extra={"document": document_id, "pages": len(pages)})
     return len(pages)
+
+
+async def _embed_pages(embedder: Embedder, texts: list[str]) -> list[list[float] | None]:
+    """One vector per text; None for a text the service does not accept at any length."""
+    try:
+        return list(await embedder.embed(texts))
+    except TextRejectedError:
+        log.info("embedding service rejected a batch, trying the pages one by one", exc_info=True)
+    vectors = [await _embed_shortened(embedder, value) for value in texts]
+    if all(vector is None for vector in vectors):
+        await embedder.embed([PROBE])  # raises if the service rejects everything
+    return vectors
+
+
+async def _embed_shortened(embedder: Embedder, value: str) -> list[float] | None:
+    """Embed a text, or as much of its beginning as the model takes: tables and numbers have
+    many more tokens per character than prose."""
+    while value:
+        try:
+            [vector] = await embedder.embed([value])
+        except TextRejectedError:
+            value = value[: len(value) // 2] if len(value) > MIN_CHARS else ""
+        else:
+            return vector
+    return None
 
 
 async def pending_document_ids(db: AsyncSession, limit: int = 1000) -> list[int]:
@@ -269,7 +333,7 @@ EXACT_SQL = f"""
     JOIN pages p ON p.document_id = e.document_id AND p.number = e.number
     JOIN documents d ON d.id = e.document_id
     JOIN library_folders f ON f.id = d.folder_id
-    WHERE {_FILTER}
+    WHERE {_FILTER} AND e.embedding IS NOT NULL
     ORDER BY e.embedding <=> CAST(:query AS vector), e.document_id, e.number
     LIMIT :limit
 """  # noqa: S608 - a constant
@@ -287,7 +351,7 @@ NEAREST_SQL = """
     JOIN pages p ON p.document_id = n.document_id AND p.number = n.number
     JOIN documents d ON d.id = n.document_id
     JOIN library_folders f ON f.id = d.folder_id
-    WHERE {filter}
+    WHERE {filter} AND n.distance IS NOT NULL
     ORDER BY n.distance, n.document_id, n.number
     LIMIT :limit
 """

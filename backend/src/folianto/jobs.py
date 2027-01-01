@@ -123,7 +123,7 @@ async def embed_task(document_id: int) -> None:
         if await db.get(Document, document_id) is None or not await semantic.ready(db):
             log.info("nothing to embed", extra={"document": document_id})
             return
-        await semantic.embed_document(db, document_id, embedder, settings.embedding_max_chars)
+    await semantic.embed_document(document_id, embedder, settings.embedding_max_chars)
 
 
 async def prepare_semantic_search() -> bool:
@@ -145,15 +145,13 @@ async def prepare_semantic_search() -> bool:
 @app.task(name="folianto.scan_all", queue="scan", priority=PRIORITY)
 async def scan_all(timestamp: int) -> None:
     """Periodically rescan every library and remove expired sessions."""
+    # Again, not only when the worker starts: the embedding service may have been down then.
+    embedding = await prepare_semantic_search()
     async with session_scope() as db:
         library_ids = list((await db.scalars(select(Library.id))).all())
         purged = await accounts.purge_expired_sessions(db)
         waiting_for_ocr = await ocr.pending_ids(db) if ocr.available(get_settings()) else []
-        to_embed = (
-            await semantic.pending_document_ids(db)
-            if semantic.embedder(get_settings()) is not None and await semantic.ready(db)
-            else []
-        )
+        to_embed = await semantic.pending_document_ids(db) if embedding else []
     log.info(
         "periodic scan",
         extra={
