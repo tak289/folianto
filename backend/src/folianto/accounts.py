@@ -118,9 +118,10 @@ async def set_password(
     user.password_hash = await hash_password_async(password)
     await end_access(db, user, revoke_tokens=revoke_tokens)
     await db.flush()
+    revoked = "yes" if revoke_tokens else "no"
     log.info(
         "password changed",
-        extra={"user": untrusted(user.username), "tokens_revoked": revoke_tokens},
+        extra={"user": untrusted(user.username), "tokens_revoked": revoked},
     )
 
 
