@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 
 .PHONY: help install dev dev-backend dev-frontend test test-backend test-frontend e2e docs \
         coverage lint lint-backend lint-frontend format api-types build image up down \
-        packages test-packages
+        test-image packages test-packages lint-shell
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -48,6 +48,10 @@ lint-backend:
 lint-frontend:
 	cd frontend && npm run lint && npm run check
 
+lint-shell: ## Check the shell scripts (needs shellcheck)
+	shellcheck deploy/*.sh deploy/test/*.sh packaging/*.sh packaging/scripts/*.sh \
+		packaging/test/*.sh packaging/files/folianto frontend/e2e/*.sh
+
 format: ## Format all code
 	cd backend && uv run ruff format . && uv run ruff check --fix .
 	cd frontend && npm run format
@@ -62,6 +66,9 @@ build: ## Build the frontend and the backend wheel
 
 image: ## Build the container image
 	docker build -f deploy/Dockerfile -t folianto:dev .
+
+test-image: image ## Build the image, start the Docker Compose stack with it and check both
+	deploy/test/smoke.sh
 
 packages: ## Build deb, rpm and Arch Linux packages into dist/
 	packaging/build.sh

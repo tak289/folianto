@@ -9,6 +9,9 @@ on:
     paths:
       - packaging/**
       - deploy/**
+      # Also the release pull request, which changes the version here: packages and image are
+      # built and tested before the release is tagged, not only afterwards.
+      - backend/src/**
       - backend/pyproject.toml
       - backend/uv.lock
       - frontend/package.json
@@ -123,12 +126,24 @@ jobs:
             type=semver,pattern={{version}},value=${{ inputs.release-tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release-tag }}
             type=ref,event=pr
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
-          push: ${{ inputs.release-tag != '' }}
+          load: true
+          tags: folianto:dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Test the Docker Compose stack with HTTP and HTTPS
+        run: deploy/test/smoke.sh
+      - name: Push the image
+        if: inputs.release-tag
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max

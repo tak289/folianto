@@ -28,7 +28,9 @@ make dev         # dev servers (see README for the database)
 ```
 
 Changes to `packaging/` must pass `make packages test-packages` (needs nFPM and podman or Docker;
-see [packaging/README.md](packaging/README.md)). Shell scripts must pass `shellcheck`.
+see [packaging/README.md](packaging/README.md)). Changes to `deploy/` must pass `make test-image`,
+which starts the Docker Compose stack with HTTP and with HTTPS. Shell scripts must pass
+`make lint-shell`.
 
 Tests that use the `db`, `client` or `admin_client` fixtures need PostgreSQL. Point
 `FOLIANTO_TEST_DATABASE_URL` at an **empty database reserved for tests** (the tests drop and
