@@ -336,9 +336,9 @@ async def test_search_by_meaning(
         embedder = FakeEmbedder()
         await db.execute(text("DROP TABLE IF EXISTS page_embeddings"))
         await semantic.ensure_schema(db, embedder)
-        for pending in await semantic.pending_document_ids(db):
-            await semantic.embed_document(db, pending, embedder, 4000)
         await db.commit()
+        for pending in await semantic.pending_document_ids(db):
+            await semantic.embed_document(pending, embedder, 4000)
         monkeypatch.setattr(semantic, "embedder", lambda settings: embedder)
         result = await call(client, "search_documents", query="laundry", mode="semantic", limit=1)
         [hit] = result["hits"]

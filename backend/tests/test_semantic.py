@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx2 as httpx
@@ -11,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import jobs, search, semantic
 from folianto.config import Settings
-from folianto.models import Document
+from folianto.indexing import index_document
+from folianto.models import Document, LibraryFolder
+from folianto.scanner import scan_folder
 from folianto.search import SearchMode
 from folianto.semantic import OpenAIEmbedder, SemanticSearchError
 from tests.helpers import FakeEmbedder, indexed_library, make_pdf
@@ -46,6 +49,16 @@ async def test_openai_embedder_errors() -> None:
     failing = OpenAIEmbedder("http://x/v1", "m", http=embeddings_service([], status=500))
     with pytest.raises(SemanticSearchError, match="embedding service failed"):
         await failing.embed(["a"])
+
+    def too_long(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="input is too large to process")
+
+    for service in (
+        embeddings_service([], status=400),
+        httpx.AsyncClient(transport=httpx.MockTransport(too_long)),
+    ):
+        with pytest.raises(semantic.TextRejectedError):
+            await OpenAIEmbedder("http://x/v1", "m", http=service).embed(["a"])
 
     def short(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": []})
@@ -106,9 +119,9 @@ async def vector_db(db: AsyncSession) -> AsyncSession:
 async def embedded_library(db: AsyncSession, folder: Path, embedder: FakeEmbedder) -> int:
     library_id = await indexed_library(db, folder, [])
     await semantic.ensure_schema(db, embedder)
-    for document_id in await semantic.pending_document_ids(db):
-        await semantic.embed_document(db, document_id, embedder, 4000)
     await db.commit()
+    for document_id in await semantic.pending_document_ids(db):
+        await semantic.embed_document(document_id, embedder, 4000)
     return library_id
 
 
@@ -141,14 +154,118 @@ async def test_embedding_skips_empty_pages_and_cascades(
     await embedded_library(db, tmp_path, embedder)
     assert await semantic.pending_document_ids(db) == []
     assert ["Kaffee\n"] in embedder.calls
-    assert await semantic.embed_document(db, 1, embedder, 4000) == 0
-
-    from folianto.indexing import index_document
+    assert await semantic.embed_document(1, embedder, 4000) == 0
 
     document = await db.scalar(select(Document).where(Document.relative_path == "washer.pdf"))
     assert document is not None
     await index_document(db, document)  # pages are replaced, embeddings go with them
     assert await semantic.pending_document_ids(db) == [document.id]
+
+
+class PickyEmbedder(FakeEmbedder):
+    """Accepts only short batches without the text ``refused``."""
+
+    def __init__(self, max_chars: int, refused: str = "-") -> None:
+        super().__init__()
+        self.max_chars = max_chars
+        self.refused = refused
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        if any(len(value) > self.max_chars or self.refused in value for value in texts):
+            raise semantic.TextRejectedError("too long")
+        return await super().embed(texts)
+
+
+async def prepared_document(db: AsyncSession, folder: Path, pages: list[str]) -> int:
+    """An indexed document with these pages, without embeddings. Returns its number."""
+    await embedded_library(db, folder, FakeEmbedder())
+    make_pdf(folder / "pages.pdf", pages)
+    [library_folder] = await db.scalars(select(LibraryFolder))
+    [document_id] = (await scan_folder(db, library_folder)).to_index
+    document = await db.get_one(Document, document_id)
+    await index_document(db, document)
+    await db.commit()
+    return document_id
+
+
+EMBEDDINGS = text(
+    "SELECT number, embedding IS NOT NULL FROM page_embeddings WHERE document_id = :id ORDER BY 1"
+)
+
+
+async def embeddings(db: AsyncSession, document_id: int) -> list[tuple[int, bool]]:
+    rows = (await db.execute(EMBEDDINGS, {"id": document_id})).all()
+    await db.commit()
+    return [(number, present) for number, present in rows]
+
+
+async def test_rejected_texts_are_shortened_or_skipped(
+    vector_db: AsyncSession, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db = vector_db
+    document_id = await prepared_document(db, tmp_path, ["Kaffee", "4711 " * 200, "bad Kaffee"])
+    embedder = PickyEmbedder(300, refused="bad")
+    assert await semantic.embed_document(document_id, embedder, 4000) == 3
+    assert await embeddings(db, document_id) == [(1, True), (2, True), (3, False)]
+    assert max(len(value) for call in embedder.calls for value in call) > 200
+    assert "does not accept the text of these pages" in caplog.text
+    # The rejected page is not tried again, and searches leave it out.
+    assert await semantic.pending_document_ids(db) == []
+    found = await semantic.similar_pages(db, [0, 1, 0, 0], [1], limit=10)
+    assert (document_id, 1) in [(page.document_id, page.page) for page in found]
+    assert (document_id, 3) not in [(page.document_id, page.page) for page in found]
+
+
+async def test_service_that_rejects_everything(vector_db: AsyncSession, tmp_path: Path) -> None:
+    document_id = await prepared_document(vector_db, tmp_path, ["Kaffee"])
+    with pytest.raises(semantic.TextRejectedError):
+        await semantic.embed_document(document_id, PickyEmbedder(0), 4000)
+    assert await semantic.pending_document_ids(vector_db) == [document_id]
+
+
+async def test_finished_batches_survive_a_failure(
+    vector_db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = vector_db
+    monkeypatch.setattr(semantic, "BATCH_SIZE", 1)
+    document_id = await prepared_document(db, tmp_path, ["Kaffee", "broken", "Auto"])
+
+    class Failing(FakeEmbedder):
+        async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            if "broken" in texts[0]:
+                raise SemanticSearchError("service stopped")
+            return await super().embed(texts)
+
+    with pytest.raises(SemanticSearchError, match="service stopped"):
+        await semantic.embed_document(document_id, Failing(), 4000)
+    assert await embeddings(db, document_id) == [(1, True)]
+
+
+async def test_embedding_of_replaced_text_is_dropped(
+    vector_db: AsyncSession, tmp_path: Path
+) -> None:
+    db = vector_db
+    document_id = await prepared_document(db, tmp_path, ["Kaffee", "Auto"])
+
+    class Slow(FakeEmbedder):
+        async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            await db.execute(
+                text("UPDATE pages SET text = 'new' WHERE document_id = :id AND number = 1"),
+                {"id": document_id},
+            )
+            await db.commit()
+            return await super().embed(texts)
+
+    await semantic.embed_document(document_id, Slow(), 4000)
+    assert await embeddings(db, document_id) == [(2, True)]
+
+
+async def test_table_of_older_versions_accepts_skipped_pages(vector_db: AsyncSession) -> None:
+    db = vector_db
+    await semantic.ensure_schema(db, FakeEmbedder())
+    await db.execute(text("ALTER TABLE page_embeddings ALTER embedding SET NOT NULL"))
+    await semantic.ensure_schema(db, FakeEmbedder())
+    assert await db.scalar(semantic.REQUIRED_EMBEDDING_SQL) is False
 
 
 async def test_search_by_meaning(vector_db: AsyncSession, tmp_path: Path) -> None:
@@ -277,9 +394,8 @@ async def test_periodic_scan_queues_missing_embeddings(
     db = vector_db
     embedder = FakeEmbedder()
     await indexed_library(db, tmp_path, [])
-    await semantic.ensure_schema(db, embedder)
-    await db.commit()
     monkeypatch.setattr(semantic, "embedder", lambda settings: embedder)
+    # The embedding service was down when the worker started: the table is created now.
     async with jobs.app.open_async():
         await jobs.scan_all(0)
     embed_jobs = [j for j in queue.jobs.values() if j["task_name"] == "folianto.embed_document"]
