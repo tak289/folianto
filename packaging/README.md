@@ -29,7 +29,9 @@ Settings via environment variables:
 | `OUT` | `dist/` |
 
 CI builds and tests the packages for pull requests that touch packaging; for every release they
-are attached to the GitHub release (see [CONTRIBUTING.md](../CONTRIBUTING.md#releases)).
+are attached to the GitHub release (see [CONTRIBUTING.md](../CONTRIBUTING.md#releases)) together
+with `SHA256SUMS` and a signed build provenance; [docs/security.md](../docs/security.md) shows how
+to check them.
 
 ## Testing
 
@@ -58,7 +60,8 @@ a release, in a clone of `ssh://aur@aur.archlinux.org/folianto-bin.git`:
 
 ```sh
 cp packaging/aur/PKGBUILD packaging/aur/folianto.install .   # set pkgver, pkgrel=1
-updpkgsums && makepkg --printsrcinfo > .SRCINFO
+updpkgsums && makepkg --printsrcinfo > .SRCINFO               # real checksum, never SKIP
+grep sha256sums .SRCINFO                                     # must equal SHA256SUMS of the release
 namcap PKGBUILD && makepkg -f && git commit -am "Update to VERSION" && git push
 ```
 

@@ -78,7 +78,8 @@ administration page starts a scan at once.
 Packages for Debian 13, openSUSE Leap 16.0 and Arch Linux (x86_64) are attached to every
 [release](https://github.com/tak289/folianto/releases), or built with `make packages` into `dist/`.
 They are self-contained and run as systemd services. The container image is
-`ghcr.io/tak289/folianto`.
+`ghcr.io/tak289/folianto`. The rpm packages of a release are not signed; check a download as
+described in [docs/security.md](docs/security.md#checking-downloads).
 
 ```sh
 sudo apt install ./folianto_*.deb                              # Debian
