@@ -85,6 +85,33 @@ test('set up, index, search and open a document', async ({ page }) => {
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText('Password of “anna” changed.')).toBeVisible();
 
+	// Saving a user's groups locks the row; a refused change shows what is stored.
+	await page.getByLabel('Group name').fill('staff');
+	await page.getByRole('button', { name: 'Create group' }).click();
+	const keep = page.getByLabel(/^Keep the newest/);
+	await page.getByLabel('Make backups automatically').check();
+	await keep.fill('5');
+	const anna = page.getByRole('row', { name: /anna/ });
+	const staff = anna.getByLabel('staff');
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route('**/api/v1/users/*', async (route) => {
+		await held;
+		await route.fulfill({ status: 409, json: { detail: 'Refused for the test.' } });
+	});
+	await staff.click();
+	await expect(staff).toBeDisabled();
+	answer();
+	await expect(page.getByRole('alert')).toHaveText('Refused for the test.');
+	await expect(staff).toBeEnabled();
+	await expect(staff).not.toBeChecked();
+	await page.unroute('**/api/v1/users/*');
+	await staff.click();
+	await expect(page.getByText('User “anna” updated.')).toBeVisible();
+	await expect(staff).toBeChecked();
+	// The other changes left the half-filled backup form alone.
+	await expect(keep).toHaveValue('5');
+
 	await page.goto('/api/docs');
 	await expect(page.getByRole('heading', { name: /Folianto API/ })).toBeVisible();
 	expect(violations).toEqual([]);
