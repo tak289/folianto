@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, call, type DocumentInfo, type Library } from '#lib/api/client.ts';
 	import { latestOnly } from '#lib/latest.ts';
+	import { withQuery } from '#lib/links.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import Thumbnail from '#lib/Thumbnail.svelte';
 	import { documentName, formatBytes } from '#lib/format.ts';
@@ -71,6 +72,10 @@
 	}
 	onDestroy(() => clearTimeout(typing));
 
+	function documentLink(doc: DocumentInfo): string {
+		return withQuery(resolve('/document'), { id: doc.id, library: libraryId });
+	}
+
 	/** Ask the worker to index the failed documents of the selected libraries once more. */
 	async function retryFailed(): Promise<void> {
 		notice = error = '';
@@ -132,7 +137,7 @@
 					<td class="document">
 						<Thumbnail documentId={doc.id} width={40} />
 						<div>
-							<a href={`${resolve('/document')}?id=${doc.id}`}>{documentName(doc)}</a>
+							<a href={documentLink(doc)}>{documentName(doc)}</a>
 							<div class="muted small">{doc.path}</div>
 						</div>
 					</td>
