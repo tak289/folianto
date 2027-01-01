@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 
 BATCH_SIZE = 16
 SNIPPET_LENGTH = 240
+# Limits of pgvector: the dimensions of its HNSW index for the types vector and halfvec.
+MAX_VECTOR_INDEX = 2000
+MAX_HALFVEC_INDEX = 4000
 
 
 class SemanticSearchError(Exception):
@@ -136,12 +139,7 @@ async def ensure_schema(db: AsyncSession, embedder: Embedder) -> int:
                 " ON DELETE CASCADE)"
             )
         )
-        await db.execute(
-            text(
-                "CREATE INDEX ix_page_embeddings_embedding ON page_embeddings "
-                "USING hnsw (embedding vector_cosine_ops)"
-            )
-        )
+        await _create_index(db, dimensions)
     removed = await db.execute(
         text("DELETE FROM page_embeddings WHERE model <> :model"), {"model": embedder.model}
     )
@@ -149,6 +147,39 @@ async def ensure_schema(db: AsyncSession, embedder: Embedder) -> int:
         log.info("embeddings of another model removed", extra={"pages": removed.rowcount})  # type: ignore[attr-defined]
     await db.flush()
     return dimensions
+
+
+def indexed_expression(dimensions: int) -> tuple[str, str] | None:
+    """How to index and compare embeddings: the SQL type and its operator class.
+
+    The index takes up to 2000 dimensions, or 4000 with half the precision, which is plenty for
+    ranking. None: no index is possible, and every embedding is compared.
+    """
+    if dimensions <= MAX_VECTOR_INDEX:
+        return f"vector({dimensions})", "vector_cosine_ops"
+    if dimensions <= MAX_HALFVEC_INDEX:
+        return f"halfvec({dimensions})", "halfvec_cosine_ops"
+    return None
+
+
+async def _create_index(db: AsyncSession, dimensions: int) -> None:
+    """Index the embeddings if possible. Search works without the index, only slower."""
+    expression = indexed_expression(dimensions)
+    if expression is None:
+        log.warning("too many dimensions for an index", extra={"dimensions": dimensions})
+        return
+    kind, operators = expression
+    column = "embedding" if kind.startswith("vector") else f"(embedding::{kind})"
+    try:
+        async with db.begin_nested():
+            await db.execute(
+                text(
+                    "CREATE INDEX ix_page_embeddings_embedding ON page_embeddings "
+                    f"USING hnsw ({column} {operators})"
+                )
+            )
+    except DBAPIError:  # halfvec needs pgvector 0.7
+        log.warning("cannot index the embeddings", exc_info=True, extra={"dimensions": dimensions})
 
 
 async def ready(db: AsyncSession) -> bool:
