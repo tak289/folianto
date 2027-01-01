@@ -38,6 +38,8 @@ users ─┬─ user_groups ── groups ── library_groups ─┬─ librar
 
 - A **library** has one or more **folders**; a **document** belongs to a folder and is identified
   by its path relative to it. Its status is `pending`, `indexed` or `failed`.
+  A document whose content could not be indexed is tried again when its file changes or when an
+  administrator asks for it, one whose file could not be read with every scan.
 - The scanner compares the files on disk with the documents by size and modification time:
   new and changed files are queued for indexing, vanished ones are deleted with their pages.
   Documents are kept if their folder cannot be read or is suddenly empty, as it is when a

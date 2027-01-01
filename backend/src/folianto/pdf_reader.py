@@ -45,8 +45,9 @@ _CONTROL_CHARACTERS = dict.fromkeys([*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20
 
 
 def clean_text(text: str) -> str:
-    """Remove control characters that must not reach the database."""
-    return text.translate(_CONTROL_CHARACTERS)
+    """Remove what must not reach the database: control characters and broken Unicode, which
+    damaged fonts can produce."""
+    return text.translate(_CONTROL_CHARACTERS).encode(errors="replace").decode()
 
 
 def extract(path: Path) -> ExtractedDocument:

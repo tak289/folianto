@@ -103,7 +103,11 @@ def _unreadable(listing: Listing, root: str, path: Path, error: OSError) -> None
 
 
 async def scan_folder(
-    db: AsyncSession, folder: LibraryFolder, *, allow_empty: bool = False
+    db: AsyncSession,
+    folder: LibraryFolder,
+    *,
+    allow_empty: bool = False,
+    retry_failed: bool = False,
 ) -> ScanResult:
     """Synchronize the documents of one folder with the file system.
 
@@ -112,6 +116,9 @@ async def scan_folder(
     (OCR), so nothing is deleted when the folder cannot be read or is suddenly empty, as it is
     when a network share is not mounted. ``allow_empty`` confirms that it was emptied on purpose.
     The problem is stored on the folder for the administrators.
+
+    Documents whose content could not be indexed are left alone until their file changes, unless
+    ``retry_failed`` is set.
     """
     result = ScanResult()
     known = {
@@ -147,7 +154,8 @@ async def scan_folder(
         elif (
             doc.size != found.size
             or doc.mtime != found.mtime
-            or doc.status != DocumentStatus.INDEXED
+            or doc.status == DocumentStatus.PENDING
+            or (doc.status == DocumentStatus.FAILED and (retry_failed or doc.sha256 is None))
         ):
             doc.size, doc.mtime, doc.status = found.size, found.mtime, DocumentStatus.PENDING
             result.changed += 1

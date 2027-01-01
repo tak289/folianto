@@ -5,21 +5,27 @@ import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.language import detect_language, search_config
 from folianto.libraries import resolve_document_path
 from folianto.models import Document, DocumentStatus, Page
-from folianto.pdf import ExtractedDocument, extract, sha256
+from folianto.pdf import ExtractedDocument, clean_text, extract, sha256
 from folianto.thumbnails import store_thumbnail
 
 log = logging.getLogger(__name__)
 
 INSERT_PAGE = text(
     "INSERT INTO pages (document_id, number, text, tsv, simple_tsv) "
-    "VALUES (:document_id, :number, :text, to_tsvector(CAST(:config AS regconfig), :text), "
-    "to_tsvector('simple', :text))"
+    "VALUES (:document_id, :number, :text, to_tsvector(CAST(:config AS regconfig), :searched), "
+    "to_tsvector('simple', :searched))"
 )
+# A search vector holds at most 1 MB, and can take several times the space of its text. A page
+# with more text than this is a plan or a data table; the rest of it is stored, but not found.
+MAX_SEARCHED_BYTES = 250_000
+# Classes of PostgreSQL errors that are about the data itself: data exception, limit exceeded.
+DATA_ERRORS = ("22", "54")
 
 
 async def store_extraction(
@@ -33,7 +39,13 @@ async def store_extraction(
         await db.execute(
             INSERT_PAGE,
             [
-                {"document_id": document.id, "number": number, "text": page, "config": config}
+                {
+                    "document_id": document.id,
+                    "number": number,
+                    "text": page,
+                    "searched": page.encode()[:MAX_SEARCHED_BYTES].decode(errors="ignore"),
+                    "config": config,
+                }
                 for number, page in enumerate(extracted.pages, start=1)
             ],
         )
@@ -59,21 +71,45 @@ async def locked_document(db: AsyncSession, document_id: int) -> Document | None
     )
 
 
+async def _failed(
+    db: AsyncSession, document: Document, checksum: str | None, error: BaseException
+) -> None:
+    log.error(
+        "indexing failed",
+        extra={"document": document.id, "path": document.relative_path},
+        exc_info=error,
+    )
+    document.sha256 = checksum
+    document.status = DocumentStatus.FAILED
+    document.error = clean_text(str(error))[:2000]
+    await db.flush()
+
+
 async def index_document(db: AsyncSession, document: Document) -> None:
-    """Read a document from its library folder and index it. Failures are recorded on it."""
-    path = resolve_document_path(document.folder.path, document.relative_path)
+    """Read a document from its library folder and index it. Failures are recorded on it.
+
+    A document that failed keeps its checksum if its file could be read: then the content is the
+    problem, and the scanner does not try again until the file changes.
+    """
+    checksum = None
     try:
-        # In a thread, so that the worker can go on with other jobs.
-        extracted = await asyncio.to_thread(extract, path)
+        path = resolve_document_path(document.folder.path, document.relative_path)
+        # In threads, so that the worker can go on with other jobs.
         checksum = await asyncio.to_thread(sha256, path)
+        extracted = await asyncio.to_thread(extract, path)
     except Exception as error:
-        log.exception("extraction failed", extra={"document": document.id, "path": str(path)})
-        document.status = DocumentStatus.FAILED
-        document.error = str(error)[:2000]
-        await db.flush()
+        await _failed(db, document, checksum, error)
         return
     await locked_document(db, document.id)
-    await store_extraction(db, document, extracted, checksum)
+    try:
+        async with db.begin_nested():
+            await store_extraction(db, document, extracted, checksum)
+    except DBAPIError as error:
+        if not (getattr(error.orig, "sqlstate", None) or "").startswith(DATA_ERRORS):
+            raise
+        await db.refresh(document)
+        await _failed(db, document, checksum, error.orig or error)
+        return
     await store_thumbnail(db, document)
     log.info(
         "document indexed",

@@ -83,7 +83,12 @@ async def scan_library(
     allow_empty: Annotated[
         bool, Query(description="Remove the documents of folders that are now empty.")
     ] = False,
+    retry_failed: Annotated[
+        bool, Query(description="Try documents again whose content could not be indexed.")
+    ] = False,
 ) -> ScanQueued:
     """Queue a scan of the library's folders for new, changed and removed documents."""
     await get_or_404(db, Library, library_id)
-    return ScanQueued(queued=await jobs.defer_scan(library_id, allow_empty=allow_empty))
+    return ScanQueued(
+        queued=await jobs.defer_scan(library_id, allow_empty=allow_empty, retry_failed=retry_failed)
+    )
