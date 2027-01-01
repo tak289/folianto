@@ -103,6 +103,23 @@ async def test_worker_stops_when_one_part_fails(
         await asyncio.wait_for(jobs.run_worker(), timeout=10)
 
 
+async def test_finished_jobs_are_removed(
+    queue: testing.InMemoryConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    async def delete_old_jobs(self: object, **kwargs: object) -> None:
+        calls.append(kwargs)
+
+    monkeypatch.setattr("procrastinate.manager.JobManager.delete_old_jobs", delete_old_jobs)
+    async with jobs.app.open_async():
+        await jobs.remove_old_jobs(0)
+    everything = {"include_failed": True, "include_cancelled": True, "include_aborted": True}
+    assert calls == [{"nb_hours": 24}, {"nb_hours": 720, **everything}]
+    registered = jobs.app.periodic_registry.periodic_tasks
+    assert ("folianto.remove_old_jobs", "remove_old_jobs") in registered
+
+
 def test_every_queue_has_a_worker() -> None:
     queues = {task.queue for name, task in jobs.app.tasks.items() if name.startswith("folianto.")}
     assert queues == {*jobs.QUEUES, jobs.OCR_QUEUE}
