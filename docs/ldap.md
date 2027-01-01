@@ -16,7 +16,8 @@ log in when the directory is down or misconfigured.
 2. It searches `FOLIANTO_LDAP_USER_BASE` (whole subtree) for
    `(&<FOLIANTO_LDAP_USER_FILTER>(<FOLIANTO_LDAP_USERNAME_ATTRIBUTE>=<name>))`. Exactly one entry
    must match.
-3. It checks the password by binding as that entry. An empty password is always refused.
+3. It checks the password by binding as that entry. An empty password, or one with a NUL
+   character, is always refused.
 4. It reads the user's groups: entries under `FOLIANTO_LDAP_GROUP_BASE` that match
    `FOLIANTO_LDAP_GROUP_FILTER` and list the user as a member.
 5. If `FOLIANTO_LDAP_REQUIRED_GROUP` is set, the user must be in that group.

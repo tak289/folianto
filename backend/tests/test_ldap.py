@@ -500,3 +500,11 @@ async def test_api_info_without_ldap(client: httpx.AsyncClient) -> None:
 async def test_without_a_ca_bundle(slapd: Slapd, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ldap, "default_ca_bundle", lambda: None)
     assert await directory(slapd, ldap_ca_cert=None).lookup("alice") is not None
+
+
+@pytest.mark.parametrize("password", ["", "\0", "\0secret", "secret\0", "anna-password\0junk"])
+async def test_passwords_the_ldap_library_would_cut_short_are_refused(password: str) -> None:
+    """They must not reach the directory: it may accept a bind with an empty password."""
+    unreachable = ldap.Directory(Settings(ldap_url="ldap://127.0.0.1:1", ldap_user_base="dc=x"))
+    assert await unreachable.authenticate("anna", password) is None
+    assert await unreachable._password_ok("uid=anna,dc=x", password) is False

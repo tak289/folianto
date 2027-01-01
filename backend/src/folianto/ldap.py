@@ -70,6 +70,16 @@ def default_ca_bundle(candidates: Iterable[Path] = CA_BUNDLES) -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
+def usable_password(password: str) -> bool:
+    """Whether the directory may be asked to check this password at all.
+
+    A bind with an empty password is an "unauthenticated bind", which some directories accept
+    for every user. The LDAP library ends the password at the first NUL character, so a password
+    with one would be cut short, possibly to an empty one.
+    """
+    return bool(password) and "\0" not in password
+
+
 def member_filter(attribute: str | None, dn: str, username: str) -> str:
     """Filter for the groups that list a user, by DN or by username (``memberUid``)."""
 
@@ -197,6 +207,8 @@ class Directory:
         )
 
     async def _password_ok(self, dn: str, password: str) -> bool:
+        if not usable_password(password):
+            return False
         client = self._client(dn, password)
         try:
             connection = await client.connect(
@@ -214,8 +226,8 @@ class Directory:
 
         Raises :class:`LdapUnavailableError` when the directory cannot be asked.
         """
-        if not password:
-            return None  # an empty password would be an anonymous bind, which always succeeds
+        if not usable_password(password):
+            return None
         async with self._connection() as connection:
             entry = await self._find_user(connection, username)
             if entry is None:
