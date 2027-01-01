@@ -124,8 +124,8 @@ Settings are environment variables, or lines in `.env` in the working directory 
 |---|---|---|
 | `FOLIANTO_DATABASE_URL` | local `folianto` database | PostgreSQL connection URL; URL-encode special characters in the password (`+` as `%2B`, `/` as `%2F`, `=` as `%3D`) |
 | `FOLIANTO_HOST`, `FOLIANTO_PORT` | `127.0.0.1`, `8000` | address of the web server |
-| `FOLIANTO_TLS_CERT`, `FOLIANTO_TLS_KEY` | – | serve HTTPS directly with your certificate |
-| `FOLIANTO_TLS_SELF_SIGNED` | `false` | serve HTTPS with a self-signed certificate that Folianto creates and renews (names: `FOLIANTO_TLS_HOSTNAMES`) |
+| `FOLIANTO_TLS_CERT`, `FOLIANTO_TLS_KEY` | – | serve HTTPS directly with your certificate; new files are loaded within an hour, without a restart |
+| `FOLIANTO_TLS_SELF_SIGNED` | `false` | serve HTTPS with a self-signed certificate that Folianto creates and renews. Set the names it is reached by, e.g. `FOLIANTO_TLS_HOSTNAMES=["folianto.lan", "192.168.1.10"]`; otherwise a changed host name also changes the certificate |
 | `FOLIANTO_COOKIE_SECURE` | automatic | send the session cookie over HTTPS only, see [docs/security.md](docs/security.md) |
 | `FOLIANTO_SETUP_CODE` | random | code for creating the first administrator |
 | `FOLIANTO_SESSION_DAYS` | `14` | how long a login stays valid |

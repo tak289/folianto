@@ -110,18 +110,31 @@ def test_healthcheck(
 
 
 def test_serve_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = MagicMock()
-    monkeypatch.setattr("uvicorn.run", run)
+    server = MagicMock()
+    monkeypatch.setattr("uvicorn.Server", server)
     cli.serve(Settings())
-    run.assert_called_once_with(
-        "folianto.app:create_app",
-        host="127.0.0.1",
-        port=8000,
-        factory=True,
-        log_config=None,
-        proxy_headers=True,
-        forwarded_allow_ips=["127.0.0.1", "::1"],
-    )
+    [config] = server.call_args.args
+    assert (config.app, config.host, config.port) == ("folianto.app:create_app", "127.0.0.1", 8000)
+    assert config.forwarded_allow_ips == ["127.0.0.1", "::1"]
+    assert config.callback_notify is None
+    server.return_value.run.assert_called_once_with()
+
+    server.return_value.started = False
+    with pytest.raises(SystemExit, match="3"):
+        cli.serve(Settings())
+
+
+async def test_serve_checks_the_certificate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    server, update = MagicMock(), MagicMock()
+    monkeypatch.setattr("uvicorn.Server", server)
+    monkeypatch.setattr("folianto.tls.CertificateUpdater.update", update)
+    cli.serve(Settings(tls_self_signed=True, tls_dir=tmp_path, tls_hostnames=["localhost"]))
+    [config] = server.call_args.args
+    config.load()
+    await config.callback_notify()
+    update.assert_called_once_with(config.ssl)
 
 
 def test_migrate_upgrades_and_ensures_job_schema(monkeypatch: pytest.MonkeyPatch) -> None:

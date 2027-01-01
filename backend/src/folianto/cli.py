@@ -24,6 +24,8 @@ from folianto.logs import configure_logging
 
 log = logging.getLogger(__name__)
 
+CERTIFICATE_CHECK_SECONDS = 3600
+
 
 def uvicorn_options(settings: Settings) -> dict[str, Any]:
     """Translate settings into keyword arguments for :func:`uvicorn.run`."""
@@ -59,7 +61,25 @@ def alembic_config(settings: Settings) -> Config:
 
 def serve(settings: Settings) -> None:
     """Run the HTTP server (HTTPS with a configured or a self-signed certificate)."""
-    uvicorn.run("folianto.app:create_app", **uvicorn_options(settings))
+    options = uvicorn_options(settings)
+    config = uvicorn.Config("folianto.app:create_app", **options)
+    if settings.tls_enabled:
+        from folianto import tls
+
+        updater = tls.CertificateUpdater(
+            settings, Path(options["ssl_certfile"]), Path(options["ssl_keyfile"])
+        )
+
+        async def check_certificate() -> None:
+            if config.ssl is not None:
+                updater.update(config.ssl)
+
+        config.callback_notify = check_certificate
+        config.timeout_notify = CERTIFICATE_CHECK_SECONDS
+    server = uvicorn.Server(config)
+    server.run()
+    if not server.started:  # the reason is in the log
+        sys.exit(3)
 
 
 def migrate(settings: Settings) -> None:
