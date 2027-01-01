@@ -15,6 +15,7 @@
 	} from 'pdfjs-dist/web/pdf_viewer.mjs';
 	import 'pdfjs-dist/web/pdf_viewer.css';
 	import { resolve } from '$app/paths';
+	import { api } from '#lib/api/client.ts';
 	import { getLogger } from '#lib/logger.ts';
 
 	interface Props {
@@ -87,6 +88,11 @@
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause);
 			log.error('cannot open document', cause);
+			// PDF.js fetches the file itself. Ask the API too: if the session has ended, that leads
+			// to the login page.
+			if (cause instanceof pdfjs.ResponseException && cause.status === 401) {
+				void api.GET('/api/v1/session');
+			}
 		} finally {
 			loading = false;
 		}

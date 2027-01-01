@@ -1,6 +1,6 @@
 /** The logged-in user, shared by all pages. */
 
-import { api, call, type User } from '#lib/api/client.ts';
+import { api, call, whenSessionIsLost, type User } from '#lib/api/client.ts';
 import { getLogger } from '#lib/logger.ts';
 import { themeController } from '#lib/theme.ts';
 
@@ -10,6 +10,13 @@ export const session = $state<{ user: User | null; setupRequired: boolean; loade
 	user: null,
 	setupRequired: false,
 	loaded: false
+});
+
+// The layout then shows the login page, and returns to the current page after the login.
+whenSessionIsLost(() => {
+	if (!session.user) return; // a failed login, or nobody was logged in anyway
+	log.warn('the session has ended');
+	session.user = null;
 });
 
 /** Ask the server whether setup is needed and who is logged in. */
