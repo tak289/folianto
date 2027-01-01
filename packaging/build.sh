@@ -79,8 +79,14 @@ find "$APP" -name __pycache__ -type d -prune -exec rm -rf {} +
 find "$APP" -type f -exec chmod 0644 {} +
 find "$APP/python/bin" -type f -exec chmod 0755 {} +
 # No debug symbols: strip all ELF objects (dynamic symbols stay, so libraries keep working).
+cp "$(readlink -f "$PY")" "$BUILD/interpreter"
 find "$APP/python" -type f \( -name '*.so' -o -name '*.so.*' -o -path '*/bin/python3.*' \) \
     -exec strip --strip-all --remove-section=.comment --remove-section=.gnu_debuglink {} +
+# The interpreter is optimized after linking, and some versions of strip (binutils 2.42) damage it.
+if ! "$PY" -I -c '' 2>/dev/null; then
+    step "strip damages the Python interpreter, so it keeps its symbols"
+    install -m 0755 "$BUILD/interpreter" "$(readlink -f "$PY")"
+fi
 # Library modules are imported, never run directly: blank their shebang lines, so that no file
 # refers to an interpreter outside the package. Line numbers stay unchanged.
 grep -rlZ --include='*.py' '^#!' "$APP/python/lib" | xargs -0 -r sed -i '1s/^#!.*$//'
