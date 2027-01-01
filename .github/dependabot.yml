@@ -19,6 +19,15 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /demo
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(demo)
+    groups:
+      demo:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

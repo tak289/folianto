@@ -1,0 +1,62 @@
+# The demo's documents and their sources
+
+The demo at <https://tak289.github.io/folianto/demo/> contains only texts that are free of
+copyright in Germany (author and translator died more than 70 years ago, or an official work,
+§ 5 UrhG) and in the United States (published before 1931, or an official work), and texts written
+for the demo. The layouts and drawings are made for the demo and have Folianto's licence.
+
+The files in `texts/` are taken from the sources below without their introductions, notes and
+licence texts. Obvious scanning errors are corrected.
+
+## Law and history
+
+| Document | Text | Why it is free | Source |
+|---|---|---|---|
+| Declaration of Independence | Second Continental Congress, 1776; spelling of the signed copy, a selection of the signers | Official work, 1776 | Compared with [Project Gutenberg 1](https://www.gutenberg.org/ebooks/1) |
+| Grundgesetz | Parlamentarischer Rat, version of 23 May 1949 (**not the law in force today**) | Official work (§ 5 UrhG) | [Wikisource](https://de.wikisource.org/wiki/Grundgesetz_f%C3%BCr_die_Bundesrepublik_Deutschland), from the Bundesgesetzblatt |
+| Magna Carta | 1215, translated by Ernest F. Henderson (1861–1928), published in 1892 | Translator died in 1928 | [Wikisource](https://en.wikisource.org/wiki/Select_Historical_Documents_of_the_Middle_Ages/Book_I/Magna_Carta) |
+| Gettysburg Address | Abraham Lincoln (1809–1865), Bliss copy, 1863 | Author died in 1865 | Compared with [Wikisource](https://en.wikisource.org/wiki/Gettysburg_Address_(Bliss_copy)) |
+
+## Literature
+
+| Document | Text | Why it is free | Source |
+|---|---|---|---|
+| Three Fairy Tales | Jacob (1785–1863) and Wilhelm Grimm (1786–1859), translated by Margaret Hunt (1831–1912), 1884 | Translator died in 1912 | [Project Gutenberg 5314](https://www.gutenberg.org/ebooks/5314) |
+| Faust I | Johann Wolfgang von Goethe (1749–1832), 1808 | Author died in 1832 | [Project Gutenberg 2229](https://www.gutenberg.org/ebooks/2229) |
+| Die Verwandlung | Franz Kafka (1883–1924), 1915, edition of 1917 | Author died in 1924 | [Project Gutenberg 22367](https://www.gutenberg.org/ebooks/22367) |
+| Sonnets | William Shakespeare (1564–1616), 1609 | Author died in 1616 | [Project Gutenberg 1041](https://www.gutenberg.org/ebooks/1041) |
+| Alice's Adventures in Wonderland, chapters I–III | Lewis Carroll (1832–1898), 1865 | Author died in 1898 | [Project Gutenberg 11](https://www.gutenberg.org/ebooks/11) |
+| A Scandal in Bohemia | Arthur Conan Doyle (1859–1930), 1891 | Author died in 1930 | [Project Gutenberg 1661](https://www.gutenberg.org/ebooks/1661) |
+| Odyssey, book 1, lines 1–10 | Homer | Antiquity | Common text |
+
+## Science
+
+| Document | Text | Why it is free | Source |
+|---|---|---|---|
+| On the Origin of Species | Charles Darwin (1809–1882), first edition, 1859 | Author died in 1882 | [Project Gutenberg 1228](https://www.gutenberg.org/ebooks/1228) |
+| Zur Elektrodynamik bewegter Körper | Albert Einstein (1879–1955), 1905; introduction and §§ 1–5, without the footnotes | Author died in 1955: free in Germany since 2026; published in 1905 | [Wikisource](https://de.wikisource.org/wiki/Zur_Elektrodynamik_bewegter_K%C3%B6rper), from the Annalen der Physik |
+| Notes on the Analytical Engine | Ada Lovelace (1815–1852), 1843; note A and the beginning of note G | Author died in 1852 | [Wikisource](https://en.wikisource.org/wiki/Scientific_Memoirs/3/Sketch_of_the_Analytical_Engine_invented_by_Charles_Babbage,_Esq./Notes_by_the_Translator) |
+| Four Propositions of Euclid in Colours | Written for the demo after Euclid; the colours follow the idea of Oliver Byrne (1810–1880) | Own work | – |
+
+## Household
+
+| Document | Text | Why it is free | Source |
+|---|---|---|---|
+| Recipes from the Boston Cooking-School | Fannie Merritt Farmer (1857–1915), edition of 1910 | Author died in 1915 | [Project Gutenberg 65061](https://www.gutenberg.org/ebooks/65061) |
+| Prelude in C major, BWV 846 | Johann Sebastian Bach (1685–1750); engraved for the demo with [Verovio](https://www.verovio.org/) | Composer died in 1750; own engraving | – |
+| Coffee machine manual, invoice | Made up. The companies, people and numbers do not exist. | Own work | – |
+
+## Special cases
+
+| Document | What it shows | Text |
+|---|---|---|
+| Scanned letter | A picture without text; the demo's text comes from OCR | Made up |
+| Library card | Form fields | Own work |
+| A short history of the book | Slides in landscape format | Own work |
+| Haiku | Japanese, vertical lines | Matsuo Bashō (1644–1694) |
+| Damaged file | A file that cannot be indexed | Own work |
+
+## Fonts
+
+The PDFs embed fonts from [Fontsource](https://fontsource.org/) under the SIL Open Font License
+1.1; Satisfy and Special Elite are under the Apache License 2.0. `package.json` lists them.

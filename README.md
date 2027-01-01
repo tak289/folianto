@@ -31,6 +31,9 @@ serves them in the browser with per-library access control.
   each user chooses in their account.
 - **Easy to run.** Docker Compose, or native packages for Debian, openSUSE and Arch Linux.
 
+**[Try the demo](https://tak289.github.io/folianto/demo/)** in your browser, as `guest` or `admin` with the password
+`folianto-demo`. Every visitor has their own copy; see [docs/about-the-demo.md](docs/about-the-demo.md).
+
 > Status: early development. The first version covers setup, users and groups, libraries,
 > indexing, search and the document viewer.
 

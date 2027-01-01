@@ -22,6 +22,7 @@ whatever writes it. In particular:
 | Tests with coverage reports | `make coverage` |
 | End-to-end smoke test (browser) | `make e2e` |
 | Documentation site (MkDocs) | `make docs` |
+| Public demo for GitHub Pages, and its browser test | `make demo` / `make test-demo` |
 | Lint, format check, type check | `make lint` |
 | Format code | `make format` |
 | Regenerate API types for the frontend | `make api-types` |

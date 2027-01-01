@@ -1,6 +1,7 @@
 /** Typed client for the Folianto API, generated from its OpenAPI schema (`npm run api:types`). */
 
 import createClient, { type Client, type Middleware } from 'openapi-fetch';
+import { apiUrl, transport } from '#lib/api/transport.ts';
 import { getLogger } from '#lib/logger.ts';
 import type { components, paths } from './schema';
 
@@ -87,7 +88,7 @@ const sessionMiddleware: Middleware = {
 
 export function createApi(
 	baseUrl: string = globalThis.location?.origin ?? '',
-	fetcher?: typeof fetch
+	fetcher: typeof fetch | undefined = transport
 ): Client<paths> {
 	const client = createClient<paths>({ baseUrl, fetch: fetcher });
 	client.use(loggingMiddleware(), sessionMiddleware);
@@ -107,5 +108,5 @@ export async function call<T>(
 
 /** URL of the original file of a document. */
 export function fileUrl(documentId: number): string {
-	return `/api/v1/documents/${documentId}/file`;
+	return apiUrl(`/api/v1/documents/${documentId}/file`);
 }

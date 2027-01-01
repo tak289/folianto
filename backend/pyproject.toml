@@ -63,6 +63,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "N", "T20",
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+"test_build_index.py" = ["S101"]
 
 [tool.mypy]
 strict = true
@@ -77,6 +78,9 @@ module = ["py3langid", "py3langid.*"]
 ignore_missing_imports = true
 
 [dependency-groups]
+demo = [
+    "snowballstemmer>=3",
+]
 dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",

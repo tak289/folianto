@@ -2,6 +2,7 @@
 COMPOSE := docker compose -f deploy/compose.yaml
 
 .PHONY: help install dev dev-backend dev-frontend test test-backend test-frontend e2e docs \
+        demo test-demo lint-demo \
         coverage lint lint-backend lint-frontend format api-types build image up down \
         test-image packages test-packages lint-shell
 
@@ -36,6 +37,16 @@ docs: ## Build the documentation site into site/ (MkDocs Material, with the API 
 e2e: ## Run the Playwright smoke test (needs an empty database named *_e2e, see CONTRIBUTING.md)
 	cd frontend && npm run build && npx playwright test
 
+demo: ## Build the public demo into frontend/build-demo/ (needs Tesseract and the Playwright browser)
+	cd demo && npm ci && npm test && uv run --project ../backend --group demo pytest -q -c ../backend/pyproject.toml --rootdir . --no-cov
+	cd demo && npm run render -- out
+	cd frontend && npm run build:demo
+	cd demo && uv run --project ../backend --group demo \
+		python build_index.py out ../frontend/build-demo/folianto/demo/demo-data
+
+test-demo: ## Run the browser test of the built demo
+	cd frontend && npx playwright test -c playwright.demo.config.ts
+
 coverage: ## Run all tests with coverage reports (backend/htmlcov, frontend/coverage)
 	cd backend && uv run pytest --cov-fail-under=90
 	cd frontend && npm run coverage
@@ -47,6 +58,11 @@ lint-backend:
 
 lint-frontend:
 	cd frontend && npm run lint && npm run check
+
+lint-demo: ## Check the Python code of the demo
+	cd backend && uv run --group demo ruff check --config pyproject.toml ../demo
+	cd backend && uv run --group demo ruff format --config pyproject.toml --check ../demo
+	cd backend && uv run --group demo mypy ../demo/build_index.py ../demo/test_build_index.py
 
 lint-shell: ## Check the shell scripts (needs shellcheck)
 	shellcheck deploy/*.sh deploy/test/*.sh packaging/*.sh packaging/scripts/*.sh \

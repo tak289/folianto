@@ -17,6 +17,8 @@ searchable, and serves them in the browser with per-library access control.
 - **For AI agents.** An MCP server lets agents search and read your documents with your
   permissions; see [Connecting agents](agents.md).
 
+**[Try the demo](about-the-demo.md)** in your browser, without installing anything.
+
 ## Getting started
 
 Installation with Docker Compose or the Debian, openSUSE and Arch Linux packages, first steps

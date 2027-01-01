@@ -5,3 +5,4 @@ openapi.json
 test-results/
 playwright-report/
 static/pdfjs/
+build-demo/
