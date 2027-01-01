@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import procrastinate
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from folianto import accounts, backups, ldap, ocr, semantic
 from folianto.config import get_settings
@@ -133,7 +134,7 @@ async def prepare_semantic_search() -> bool:
     try:
         async with session_scope() as db:
             dimensions = await semantic.ensure_schema(db, embedder)
-    except semantic.SemanticSearchError:
+    except (semantic.SemanticSearchError, SQLAlchemyError):  # optional: never stop the start
         log.exception("semantic search is not available", extra={"model": embedder.model})
         return False
     log.info("semantic search ready", extra={"model": embedder.model, "dimensions": dimensions})

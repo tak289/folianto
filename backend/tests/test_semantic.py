@@ -308,6 +308,41 @@ async def test_prepare_semantic_search(
     assert await semantic.ready(db)
 
 
+@pytest.mark.parametrize(
+    ("dimensions", "expression"),
+    [
+        (2000, ("vector(2000)", "vector_cosine_ops")),
+        (2001, ("halfvec(2001)", "halfvec_cosine_ops")),
+        (4000, ("halfvec(4000)", "halfvec_cosine_ops")),
+        (4001, None),
+    ],
+)
+def test_indexed_expression(dimensions: int, expression: tuple[str, str] | None) -> None:
+    assert semantic.indexed_expression(dimensions) == expression
+
+
+@pytest.mark.parametrize("dimensions", [2560, 4096])
+async def test_large_models_work(
+    vector_db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dimensions: int
+) -> None:
+    """With an index in half precision (pgvector 0.7), or without one."""
+    embedder = FakeEmbedder(dimensions)
+    monkeypatch.setattr(semantic, "embedder", lambda settings: embedder)
+    assert await jobs.prepare_semantic_search() is True
+    library_id = await embedded_library(vector_db, tmp_path, embedder)
+    [vector] = await embedder.embed(["espresso"])
+    [page] = await semantic.similar_pages(vector_db, vector, [library_id], limit=1)
+    assert page.similarity > 0.9
+
+
+async def test_database_errors_do_not_stop_the_start(
+    vector_db: AsyncSession, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(semantic, "embedder", lambda settings: FakeEmbedder(20_000))
+    assert await jobs.prepare_semantic_search() is False
+    assert "semantic search is not available" in caplog.text
+
+
 async def test_ensure_schema_errors(
     vector_db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
