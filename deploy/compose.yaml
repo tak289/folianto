@@ -15,7 +15,9 @@ x-app: &app
     dockerfile: deploy/Dockerfile
   image: folianto:dev
   environment:
-    FOLIANTO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    FOLIANTO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}@postgres:5432/${POSTGRES_DB}
+    # Not in the URL, where characters such as @ : / % would have to be encoded.
+    PGPASSWORD: ${POSTGRES_PASSWORD}
   volumes:
     - ${CONFIG_DIR:-./config}/folianto:/etc/folianto:ro
     - ${DATA_DIR:-./data}/folianto:/var/lib/folianto
