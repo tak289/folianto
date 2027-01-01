@@ -70,8 +70,8 @@ how to move a 0.9.0 installation from the named volume.
 4. Each user can choose a light or dark colour theme under **Account → Appearance**. The default
    follows the light or dark setting of the browser or system.
 
-The worker rescans all libraries every hour (`FOLIANTO_SCAN_INTERVAL_MINUTES`); **Scan** on the
-administration page starts a scan at once. If a folder cannot be read or is suddenly empty (a
+The worker rescans all libraries every hour, or more often (`FOLIANTO_SCAN_INTERVAL_MINUTES`);
+**Scan** on the administration page starts a scan at once. If a folder cannot be read or is suddenly empty (a
 network share that is not mounted), its documents stay in the index and the page shows the
 problem; a folder emptied on purpose has to be confirmed there.
 
@@ -129,7 +129,7 @@ Settings are environment variables, or lines in `.env` in the working directory 
 | `FOLIANTO_COOKIE_SECURE` | automatic | send the session cookie over HTTPS only, see [docs/security.md](docs/security.md) |
 | `FOLIANTO_SETUP_CODE` | random | code for creating the first administrator |
 | `FOLIANTO_SESSION_DAYS` | `14` | how long a login stays valid |
-| `FOLIANTO_SCAN_INTERVAL_MINUTES` | `60` | rescan interval of the worker (at most hourly) |
+| `FOLIANTO_SCAN_INTERVAL_MINUTES` | `60` | how often the worker rescans all libraries, in minutes; values above 60 mean hourly |
 | `FOLIANTO_OCR_ENABLED` | `true` | OCR of scans with Tesseract, if installed |
 | `FOLIANTO_OCR_LANGUAGES` | `deu+eng` | Tesseract languages (language data must be installed) |
 | `FOLIANTO_OCR_TIMEOUT_MINUTES` | `60` | time limit for the OCR of one document |
@@ -232,14 +232,9 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - Language detection per page for multilingual documents.
 - Office documents in addition to PDFs.
 - Tag-based libraries.
-- Once the repository is public: coverage badge and trends (Codecov), OpenSSF Scorecard badge,
-  documentation site on GitHub Pages, CodeQL code scanning and secret scanning with push
-  protection (the workflows are in place and skip themselves while the repository is private).
+- Coverage trends (Codecov).
 - An MCP tool that returns page images, so agents can look at scans and drawings.
 - Packages for Ubuntu and RHEL-compatible distributions.
-- An Ansible role for deploying Folianto, in its own repository, following the conventions of
-  the widely used community roles by Jeff Geerling: documented variables in `defaults/main.yml`,
-  Galaxy metadata, Molecule tests and CI.
 - A contact address for the Code of Conduct.
 
 ## Contributing
