@@ -9,10 +9,10 @@ follows the configured model.
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx2 as httpx
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +25,9 @@ SNIPPET_LENGTH = 240
 # Limits of pgvector: the dimensions of its HNSW index for the types vector and halfvec.
 MAX_VECTOR_INDEX = 2000
 MAX_HALFVEC_INDEX = 4000
+EXACT_PAGES = 5000  # comparing this many embeddings takes a few hundredths of a second
+MIN_CANDIDATES = 200
+MAX_CANDIDATES = 1000  # limit of hnsw.ef_search
 
 
 class SemanticSearchError(Exception):
@@ -243,21 +246,51 @@ async def pending_document_ids(db: AsyncSession, limit: int = 1000) -> list[int]
     return list(rows.all())
 
 
-SIMILAR_SQL = text(
-    """
+_FILTER = """
+      f.library_id = ANY(:library_ids)
+      AND (CAST(:document_id AS integer) IS NULL OR d.id = CAST(:document_id AS integer))
+      AND (CAST(:language AS text) IS NULL OR d.language = CAST(:language AS text))
+"""
+
+# How many pages a search would have to compare, and whether there is an index.
+SEARCHED_PAGES_SQL = text(
+    f"""
+    SELECT coalesce(sum(d.page_count), 0) AS pages,
+           to_regclass('ix_page_embeddings_embedding') IS NOT NULL AS indexed
+    FROM documents d JOIN library_folders f ON f.id = d.folder_id
+    WHERE {_FILTER}
+    """  # noqa: S608 - a constant
+)
+
+EXACT_SQL = f"""
     SELECT e.document_id, e.number, 1 - (e.embedding <=> CAST(:query AS vector)) AS similarity,
            left(p.text, :snippet_chars) AS snippet
     FROM page_embeddings e
     JOIN pages p ON p.document_id = e.document_id AND p.number = e.number
     JOIN documents d ON d.id = e.document_id
     JOIN library_folders f ON f.id = d.folder_id
-    WHERE f.library_id = ANY(:library_ids)
-      AND (CAST(:document_id AS integer) IS NULL OR d.id = CAST(:document_id AS integer))
-      AND (CAST(:language AS text) IS NULL OR d.language = CAST(:language AS text))
+    WHERE {_FILTER}
     ORDER BY e.embedding <=> CAST(:query AS vector), e.document_id, e.number
     LIMIT :limit
-    """
-)
+"""  # noqa: S608 - a constant
+
+# The index only answers "the nearest n of all pages", in exactly this form: no filter, no
+# second sort column. The filter therefore applies to those candidates afterwards.
+NEAREST_SQL = """
+    WITH nearest AS MATERIALIZED (
+        SELECT document_id, number, {distance} AS distance
+        FROM page_embeddings ORDER BY {distance} LIMIT :candidates
+    )
+    SELECT n.document_id, n.number, 1 - n.distance AS similarity,
+           left(p.text, :snippet_chars) AS snippet
+    FROM nearest n
+    JOIN pages p ON p.document_id = n.document_id AND p.number = n.number
+    JOIN documents d ON d.id = n.document_id
+    JOIN library_folders f ON f.id = d.folder_id
+    WHERE {filter}
+    ORDER BY n.distance, n.document_id, n.number
+    LIMIT :limit
+"""
 
 
 @dataclass(frozen=True)
@@ -285,18 +318,30 @@ async def similar_pages(
     document_id: int | None = None,
     language: str | None = None,
 ) -> list[SimilarPage]:
-    """Pages closest in meaning to ``vector``, most similar first."""
-    rows = await db.execute(
-        SIMILAR_SQL,
-        {
-            "query": vector_literal(vector),
-            "library_ids": library_ids,
-            "document_id": document_id,
-            "language": language,
-            "limit": limit,
-            "snippet_chars": SNIPPET_LENGTH * 2,
-        },
-    )
+    """Pages closest in meaning to ``vector``, most similar first.
+
+    A few thousand pages are compared one by one. Larger collections use the index, which
+    finds the nearest pages of all libraries: if too few of them may be shown (the user can
+    read only some libraries), all readable pages are compared after all.
+    """
+    parameters = {
+        "query": vector_literal(vector),
+        "library_ids": library_ids,
+        "document_id": document_id,
+        "language": language,
+        "limit": limit,
+        "snippet_chars": SNIPPET_LENGTH * 2,
+    }
+    rows: Sequence[Row[Any]] = []
+    expression = indexed_expression(len(vector))
+    candidates = min(max(4 * limit, MIN_CANDIDATES), MAX_CANDIDATES)
+    if expression is not None and limit <= candidates:
+        filters = {key: parameters[key] for key in ("library_ids", "document_id", "language")}
+        searched = (await db.execute(SEARCHED_PAGES_SQL, filters)).one()
+        if searched.indexed and searched.pages > EXACT_PAGES:
+            rows = await _nearest(db, expression[0], candidates, parameters)
+    if len(rows) < limit:
+        rows = (await db.execute(text(EXACT_SQL), parameters)).all()
     return [
         SimilarPage(
             document_id=row.document_id,
@@ -306,3 +351,16 @@ async def similar_pages(
         )
         for row in rows
     ]
+
+
+async def _nearest(
+    db: AsyncSession, kind: str, candidates: int, parameters: dict[str, Any]
+) -> Sequence[Row[Any]]:
+    # The index looks at this many pages; it never returns more.
+    await db.execute(
+        text("SELECT set_config('hnsw.ef_search', :value, true)"), {"value": str(candidates)}
+    )
+    column = "embedding" if kind.startswith("vector") else f"embedding::{kind}"
+    distance = f"{column} <=> CAST(:query AS {kind})"
+    sql = NEAREST_SQL.format(distance=distance, filter=_FILTER)
+    return (await db.execute(text(sql), {**parameters, "candidates": candidates})).all()
