@@ -4,7 +4,9 @@
 	import { resolve } from '$app/paths';
 	import { api, call, type Library, type SearchHit } from '#lib/api/client.ts';
 	import { documentName } from '#lib/format.ts';
+	import { latestOnly } from '#lib/latest.ts';
 	import { getLogger } from '#lib/logger.ts';
+	import { addHits, groupHits } from '#lib/results.ts';
 	import { snippetParts } from '#lib/snippet.ts';
 	import Thumbnail from '#lib/Thumbnail.svelte';
 
@@ -20,21 +22,25 @@
 	let busy = $state(false);
 	let more = $state(false);
 
-	const groups = $derived.by(() => {
-		const byDocument: { document: SearchHit['document']; hits: SearchHit[] }[] = [];
-		for (const hit of hits) {
-			const group = byDocument.find((g) => g.document.id === hit.document.id);
-			if (group) group.hits.push(hit);
-			else byDocument.push({ document: hit.document, hits: [hit] });
-		}
-		return byDocument;
-	});
+	// What the results on the page were searched with. The form may say something else by now.
+	let search = { q: '', library: '' };
+	let received = 0;
+	const begin = latestOnly();
+
+	const groups = $derived(groupHits(hits));
 
 	void call(api.GET('/api/v1/libraries')).then((data) => (libraries = data));
 
-	async function run(offset = 0): Promise<void> {
+	function start(): void {
 		const q = query.trim();
 		if (!q) return;
+		search = { q, library: libraryId };
+		void load(0);
+	}
+
+	async function load(offset: number): Promise<void> {
+		const { q, library } = search;
+		const current = begin();
 		busy = true;
 		error = '';
 		try {
@@ -44,14 +50,16 @@
 					params: {
 						query: {
 							q,
-							library_id: libraryId ? Number(libraryId) : undefined,
+							library_id: library ? Number(library) : undefined,
 							offset,
 							limit: PAGE_SIZE
 						}
 					}
 				})
 			);
-			hits = offset === 0 ? result.hits : [...hits, ...result.hits];
+			if (!current()) return;
+			hits = addHits(offset === 0 ? [] : hits, result.hits);
+			received = offset + result.hits.length;
 			more = result.hits.length === PAGE_SIZE;
 			searched = q;
 			log.debug('search done', {
@@ -60,9 +68,9 @@
 				ms: Math.round(performance.now() - started)
 			});
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
+			if (current()) error = cause instanceof Error ? cause.message : String(cause);
 		} finally {
-			busy = false;
+			if (current()) busy = false;
 		}
 	}
 
@@ -72,7 +80,7 @@
 			libraryId ? { q: query.trim(), library: libraryId } : { q: query.trim() }
 		);
 		void goto(`?${params}`, { replace: true, shallow: true });
-		void run();
+		start();
 	}
 
 	function documentLink(hit: SearchHit): string {
@@ -84,7 +92,7 @@
 		return `${resolve('/document')}?${params}`;
 	}
 
-	if (page.url.searchParams.get('q')) void run();
+	if (page.url.searchParams.get('q')) start();
 </script>
 
 <main>
@@ -158,7 +166,7 @@
 		{/each}
 	</ol>
 	{#if more}
-		<button class="secondary" disabled={busy} onclick={() => run(hits.length)}>
+		<button class="secondary" disabled={busy} onclick={() => load(received)}>
 			More results
 		</button>
 	{/if}

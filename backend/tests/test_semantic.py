@@ -268,6 +268,31 @@ async def test_table_of_older_versions_accepts_skipped_pages(vector_db: AsyncSes
     assert await db.scalar(semantic.REQUIRED_EMBEDDING_SQL) is False
 
 
+@pytest.mark.parametrize("mode", [SearchMode.HYBRID, SearchMode.SEMANTIC, SearchMode.TEXT])
+async def test_pages_of_results_fit_together(
+    vector_db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: SearchMode
+) -> None:
+    db = vector_db
+    monkeypatch.setattr(search, "POOL", 6)
+    embedder = FakeEmbedder()
+    make_pdf(
+        tmp_path / "mixed.pdf",
+        ["Kaffee " * n + "Auto " * (9 - n) + f"Seite{n} " + "filter " * (n % 3) for n in range(9)],
+    )
+    library_id = await embedded_library(db, tmp_path, embedder)
+
+    async def hits(offset: int, limit: int) -> list[search.PageHit]:
+        return await search.find_pages(
+            db, "Kaffee", [library_id], mode=mode, embedder=embedder, offset=offset, limit=limit
+        )
+
+    everything = await hits(0, 100)
+    assert len({(hit.document_id, hit.page) for hit in everything}) == len(everything) >= 6
+    assert all(hit.snippet for hit in everything)
+    paged = [hit for offset in range(0, 15, 2) for hit in await hits(offset, 2)]
+    assert paged == everything
+
+
 async def test_search_by_meaning(vector_db: AsyncSession, tmp_path: Path) -> None:
     db = vector_db
     embedder = FakeEmbedder()

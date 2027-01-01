@@ -167,8 +167,9 @@ ollama pull bge-m3            # a multilingual model, for example
 Then set `FOLIANTO_EMBEDDING_URL=http://localhost:11434/v1` and restart Folianto. The worker
 computes the embeddings of all pages in the background; until then, and whenever the model
 is unreachable, search uses full text only. Results then combine both rankings; the API's and
-MCP tool's `mode` parameter selects `text`, `semantic` or `hybrid`. Changing the model
-recomputes all embeddings.
+MCP tool's `mode` parameter selects `text`, `semantic` or `hybrid`. Searches
+by meaning end after the best 200 pages (combined: of each kind); a search by words has no
+limit. Changing the model recomputes all embeddings.
 
 ## API
 
