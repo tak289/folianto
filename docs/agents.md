@@ -18,7 +18,7 @@ read in the web interface.
 | `list_libraries` | Readable libraries with their number of documents |
 | `search_documents` | Search by words, by meaning or both (`mode`, if the server has semantic search; query, optional library and language, cursor paging); one hit per page with snippet, score, how it matched and resource URI |
 | `get_document` | Metadata, page count, language, whether the text comes from OCR (`text_source`, `needs_ocr`) and the table of contents |
-| `get_pages_text` | Text of a page range (at most 50 pages, capped at `max_chars`, with `next_page` to continue) |
+| `get_pages_text` | Text of a page range (at most 50 pages, capped at `max_chars`, with `next_page` and `next_char` to continue) |
 | `find_in_document` | Matching pages of one document with snippets |
 | `folianto://document/{id}` | Resource: document metadata (JSON) |
 | `folianto://document/{id}/page/{n}` | Resource: text of one page |

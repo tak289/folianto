@@ -200,7 +200,11 @@ class PagesText(BaseModel):
     title: str
     pages: list[PageText]
     truncated: bool = Field(description="True if the character limit cut the text short.")
-    next_page: int | None = Field(description="First page not returned, to continue reading.")
+    next_page: int | None = Field(
+        description="Pass as from_page to continue reading; null at the end of the document. "
+        "If the last page was cut, this is the same page again."
+    )
+    next_char: int = Field(description="Pass as from_char together with next_page.")
 
 
 class PageMatch(BaseModel):
@@ -407,9 +411,12 @@ def build_server() -> MCPServer:
             Field(ge=1, description=f"Last page; at most {MAX_PAGES_PER_CALL} pages per call."),
         ] = None,
         max_chars: Annotated[int, Field(ge=100, le=MAX_CHARS)] = DEFAULT_MAX_CHARS,
+        from_char: Annotated[
+            int, Field(ge=0, description="Skip this many characters of the first page.")
+        ] = 0,
     ) -> PagesText:
         """The extracted text of a range of pages. Long ranges are cut at max_chars;
-        next_page says where to continue."""
+        next_page and next_char say where to continue."""
         async with session_scope() as db:
             principal = await current_principal(db)
             audit(
@@ -428,26 +435,26 @@ def build_server() -> MCPServer:
                 raise ToolError("to_page must not be before from_page")
             texts = await documents.page_texts(db, document.id, from_page, last)
         pages: list[PageText] = []
-        used = 0
-        truncated = False
+        left = max_chars
+        next_page = last + 1 if last < last_page else None
+        next_char = 0
         for number, text in texts:
-            if used + len(text) > max_chars:
-                pages.append(PageText(page=number, text=text[: max_chars - used] + " […]"))
-                truncated = True
+            start = from_char if number == from_page else 0
+            part = text[start : start + left]
+            left -= len(part)
+            cut = start + len(part) < len(text)
+            if part or not cut:
+                pages.append(PageText(page=number, text=part + " […]" if cut else part))
+            if cut:
+                next_page, next_char = number, start + len(part)
                 break
-            pages.append(PageText(page=number, text=text))
-            used += len(text)
-        next_page: int | None
-        if truncated:
-            next_page = pages[-1].page + 1 if pages[-1].page < last_page else None
-        else:
-            next_page = last + 1 if last < last_page else None
         return PagesText(
             document_id=document.id,
             title=document.title,
             pages=pages,
-            truncated=truncated,
+            truncated=next_page is not None and next_page <= last,
             next_page=next_page,
+            next_char=next_char,
         )
 
     @server.tool(title="Find in document", annotations=READ_ONLY)
