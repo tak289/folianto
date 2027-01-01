@@ -103,6 +103,8 @@ ok "GET / serves the web interface"
 http_get http://127.0.0.1:8000/api/docs | grep -q '/swagger-ui/swagger-ui-bundle.js' || fail "/api/docs"
 http_get http://127.0.0.1:8000/swagger-ui/swagger-ui-bundle.js >/dev/null || fail "Swagger UI assets"
 ok "GET /api/docs uses the bundled Swagger UI"
+http_get http://127.0.0.1:8000/pdfjs/wasm/jbig2.wasm >/dev/null || fail "PDF.js decoders"
+ok "PDF.js decoders are installed"
 
 as_folianto "$PY" -I -c '
 import asyncio

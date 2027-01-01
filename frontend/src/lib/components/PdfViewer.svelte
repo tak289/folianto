@@ -14,6 +14,7 @@
 		PDFViewer
 	} from 'pdfjs-dist/web/pdf_viewer.mjs';
 	import 'pdfjs-dist/web/pdf_viewer.css';
+	import { resolve } from '$app/paths';
 	import { getLogger } from '#lib/logger.ts';
 
 	interface Props {
@@ -27,6 +28,7 @@
 
 	const log = getLogger('pdf');
 	pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+	const pdfjsFolder = (name: string) => `${resolve('/')}pdfjs/${name}/`;
 
 	let container: HTMLDivElement;
 	let error = $state('');
@@ -66,7 +68,15 @@
 
 		try {
 			const started = performance.now();
-			task = pdfjs.getDocument({ url, withCredentials: true });
+			task = pdfjs.getDocument({
+				url,
+				withCredentials: true,
+				// Copied from pdfjs-dist by scripts/copy-pdfjs.js. Without the decoders in wasm/,
+				// scans stored as JBIG2 or JPEG 2000 stay blank.
+				wasmUrl: pdfjsFolder('wasm'),
+				cMapUrl: pdfjsFolder('cmaps'),
+				standardFontDataUrl: pdfjsFolder('standard_fonts')
+			});
 			const pdf = await task.promise;
 			log.debug('document loaded', {
 				pages: pdf.numPages,

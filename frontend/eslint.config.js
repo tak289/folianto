@@ -36,6 +36,6 @@ export default ts.config(
 		rules: { 'no-console': 'off' }
 	},
 	{
-		ignores: ['build/', '.svelte-kit/', 'coverage/', 'src/lib/api/schema.d.ts']
+		ignores: ['build/', '.svelte-kit/', 'coverage/', 'static/pdfjs/', 'src/lib/api/schema.d.ts']
 	}
 );

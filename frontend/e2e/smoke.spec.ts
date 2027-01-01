@@ -53,6 +53,21 @@ test('set up, index, search and open a document', async ({ page }) => {
 			.first()
 	).toBeVisible();
 
+	// A scan stored as JBIG2 is drawn, not left blank.
+	await page.goto('/?q=Rechnungsnummer');
+	await page.getByRole('link', { name: 'scanned invoice', exact: true }).click();
+	const canvas = page.locator('canvas').first();
+	await expect(canvas).toBeVisible();
+	await expect
+		.poll(() =>
+			canvas.evaluate((element: HTMLCanvasElement) => {
+				const { width, height } = element;
+				const centre = element.getContext('2d')?.getImageData(width / 2, height / 2, 1, 1);
+				return Array.from(centre?.data ?? []);
+			})
+		)
+		.toEqual([0, 0, 0, 255]);
+
 	// An administrator resets a password in a dialog with hidden fields.
 	await page.goto('/admin');
 	await page.getByLabel('User name').fill('anna');
