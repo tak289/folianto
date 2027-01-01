@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx2 as httpx
 import uvicorn
 from alembic import command
 from alembic.config import Config
@@ -91,6 +92,27 @@ def restore(settings: Settings, file: Path) -> None:
     asyncio.run(backups.restore_backup(settings, file))
 
 
+class HealthError(Exception):
+    """The web server does not answer."""
+
+
+def health_url(settings: Settings) -> str:
+    """The health check of the web server with these settings, as seen from the same machine."""
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(settings.host, settings.host)  # noqa: S104
+    scheme = "https" if settings.tls_enabled else "http"
+    return f"{scheme}://{f'[{host}]' if ':' in host else host}:{settings.port}/api/v1/health"
+
+
+def healthcheck(settings: Settings) -> None:
+    """Ask the running web server whether it is healthy (the health check of the container)."""
+    url = health_url(settings)
+    try:
+        # The certificate is for the public name, not for this local connection.
+        httpx.get(url, verify=False, trust_env=False, timeout=3).raise_for_status()
+    except httpx.HTTPError as error:
+        raise HealthError(f"{url}: {error}") from error
+
+
 def openapi(settings: Settings) -> None:
     """Print the OpenAPI schema as JSON (used to generate the frontend types)."""
     from folianto.app import create_app
@@ -131,6 +153,7 @@ COMMANDS = {
     "openapi": openapi,
     "backup": backup,
     "setup-code": setup_code,
+    "healthcheck": healthcheck,
 }
 
 
@@ -171,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             restore(settings, resolve_backup(settings, args.file))
         else:
             COMMANDS[args.command](settings)
-    except BackupError as error:
+    except (BackupError, HealthError) as error:
         log.error("%s failed: %s", args.command, error)
         return 1
     return 0

@@ -54,6 +54,10 @@ Print the code that the setup wizard asks for when the first administrator is cr
 .B serve
 also logs it at start, until the setup is done.
 .TP
+.B healthcheck
+Ask the running web server whether it is healthy, with the address, port and protocol from the
+configuration. Exits with status 1 if it does not answer. The container image uses it.
+.TP
 .B mcp \-\-stdio
 Serve the Model Context Protocol over standard input and output, for an AI agent on the same
 machine. Authenticates with the personal access token in
