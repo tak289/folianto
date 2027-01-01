@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import shutil
 from pathlib import Path
@@ -39,12 +40,18 @@ def fake_ocr(texts: list[str]):  # type: ignore[no-untyped-def]
     return recognise
 
 
+async def recognised(db: AsyncSession, document: Document, texts: list[str]) -> bool:
+    """Run OCR with these results and load the document again."""
+    done = await ocr.ocr_document(document.id, Settings(), recognise=fake_ocr(texts))
+    await db.refresh(document)
+    return done
+
+
 async def test_ocr_text_becomes_searchable(db: AsyncSession, tmp_path: Path) -> None:
     make_pdf(tmp_path / "scan.pdf", ["", ""])
     document = await indexed(db, tmp_path)
     assert document.needs_ocr and document.text_source == "pdf"
-    done = await ocr.ocr_document(db, document, Settings(), recognise=fake_ocr(["", GERMAN]))
-    assert done
+    assert await recognised(db, document, ["", GERMAN])
     assert (document.needs_ocr, document.text_source, document.language) == (False, "ocr", "de")
     assert document.ocr_at is not None
     assert (await documents_out(db, [document.id]))[document.id].text_source == "ocr"
@@ -55,7 +62,7 @@ async def test_ocr_text_becomes_searchable(db: AsyncSession, tmp_path: Path) -> 
 async def test_ocr_without_result_is_not_repeated(db: AsyncSession, tmp_path: Path) -> None:
     make_pdf(tmp_path / "scan.pdf", [""])
     document = await indexed(db, tmp_path)
-    assert await ocr.ocr_document(db, document, Settings(), recognise=fake_ocr([""]))
+    assert await recognised(db, document, [""])
     assert document.needs_ocr and document.ocr_at is not None and document.text_source == "pdf"
     assert not ocr.pending(document)
 
@@ -63,7 +70,7 @@ async def test_ocr_without_result_is_not_repeated(db: AsyncSession, tmp_path: Pa
 async def test_documents_with_text_are_skipped(db: AsyncSession, tmp_path: Path) -> None:
     make_pdf(tmp_path / "text.pdf", [GERMAN])
     document = await indexed(db, tmp_path)
-    assert not await ocr.ocr_document(db, document, Settings(), recognise=fake_ocr(["x"]))
+    assert not await recognised(db, document, ["x"])
     assert document.text_source == "pdf"
 
 
@@ -77,15 +84,39 @@ async def test_ocr_failure_is_logged(
         raise RuntimeError("tesseract failed")
 
     caplog.set_level(logging.ERROR, logger="folianto.ocr")
-    assert not await ocr.ocr_document(db, document, Settings(), recognise=broken)
+    assert not await ocr.ocr_document(document.id, Settings(), recognise=broken)
+    await db.refresh(document)
     assert "OCR failed" in caplog.text
     assert document.needs_ocr and document.ocr_at is not None
+
+
+async def test_file_replaced_during_ocr_keeps_the_new_text(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    path = make_pdf(tmp_path / "scan.pdf", [""])
+    document = await indexed(db, tmp_path)
+    loop = asyncio.get_running_loop()
+
+    async def replace() -> None:
+        make_pdf(path, [GERMAN, GERMAN])
+        await index_document(db, document)
+        await db.commit()
+
+    def slow(path: Path, languages: str, dpi: int) -> list[str]:
+        # No transaction of the OCR job is open meanwhile, so indexing does not have to wait.
+        asyncio.run_coroutine_threadsafe(replace(), loop).result(timeout=10)
+        return ["old text"]
+
+    assert not await ocr.ocr_document(document.id, Settings(), recognise=slow)
+    await db.refresh(document)
+    assert (document.page_count, document.needs_ocr, document.ocr_at) == (2, False, None)
+    assert "old text" not in (await db.scalars(select(Page.text))).all()
 
 
 async def test_reindexing_resets_ocr(db: AsyncSession, tmp_path: Path) -> None:
     make_pdf(tmp_path / "scan.pdf", [""])
     document = await indexed(db, tmp_path)
-    await ocr.ocr_document(db, document, Settings(), recognise=fake_ocr([GERMAN]))
+    assert await recognised(db, document, [GERMAN])
     await index_document(db, document)
     assert (document.text_source, document.ocr_at, document.needs_ocr) == ("pdf", None, True)
 
@@ -164,7 +195,7 @@ async def test_scanned_manual_is_found_after_ocr(db: AsyncSession, tmp_path: Pat
     make_scan(tmp_path / "scan.pdf", [GERMAN])
     document = await indexed(db, tmp_path)
     assert document.needs_ocr
-    assert await ocr.ocr_document(db, document, Settings())
+    assert await ocr.ocr_document(document.id, Settings())
     count = await db.scalar(
         select(func.count()).select_from(Page).where(Page.text.contains("Waschmaschine"))
     )

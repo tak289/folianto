@@ -1,3 +1,6 @@
+import asyncio
+import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -73,10 +76,34 @@ async def test_run_worker(
 
     async def fake_run(**kwargs: object) -> None:
         calls.append(kwargs)
+        if len(calls) == 2:
+            os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.sleep(60)
 
     monkeypatch.setattr(jobs.app, "run_worker_async", fake_run)
-    await jobs.run_worker(concurrency=3)
-    assert calls == [{"concurrency": 3, "install_signal_handlers": True}]
+    await asyncio.wait_for(jobs.run_worker(concurrency=3), timeout=10)
+    assert calls == [
+        {"queues": [*jobs.QUEUES], "concurrency": 3, "install_signal_handlers": False},
+        {"queues": ["ocr"], "concurrency": 1, "install_signal_handlers": False},
+    ]
+
+
+async def test_worker_stops_when_one_part_fails(
+    queue: testing.InMemoryConnector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_run(**kwargs: object) -> None:
+        if kwargs["concurrency"] == 1:
+            raise RuntimeError("database gone")
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(jobs.app, "run_worker_async", fake_run)
+    with pytest.raises(ExceptionGroup, match="unhandled errors"):
+        await asyncio.wait_for(jobs.run_worker(), timeout=10)
+
+
+def test_every_queue_has_a_worker() -> None:
+    queues = {task.queue for name, task in jobs.app.tasks.items() if name.startswith("folianto.")}
+    assert queues == {*jobs.QUEUES, jobs.OCR_QUEUE}
 
 
 def _returning(value: dict[str, bool]):  # type: ignore[no-untyped-def]

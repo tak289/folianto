@@ -1,6 +1,10 @@
 """Background jobs, run by ``folianto worker`` through the Procrastinate queue in PostgreSQL."""
 
+import asyncio
+import contextlib
 import logging
+import signal
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 
 import procrastinate
@@ -15,6 +19,11 @@ from folianto.scanner import scan_folder
 
 log = logging.getLogger(__name__)
 
+OCR_QUEUE = "ocr"
+QUEUES = ("scan", "index", "embed", "backup", "sync")  # everything else
+# Short or urgent jobs overtake the indexing of a large new library.
+PRIORITY = 10
+
 app = procrastinate.App(
     connector=procrastinate.PsycopgConnector(conninfo=get_settings().libpq_dsn),
 )
@@ -27,7 +36,7 @@ def scan_cron(minutes: int) -> str:
     return f"*/{max(minutes, 1)} * * * *"
 
 
-@app.task(name="folianto.scan_library", queue="scan")
+@app.task(name="folianto.scan_library", queue="scan", priority=PRIORITY)
 async def scan_library(library_id: int, allow_empty: bool = False) -> int:
     """Scan all folders of a library and queue the new and changed documents for indexing."""
     async with session_scope() as db:
@@ -79,15 +88,10 @@ async def defer_ocr(document_id: int) -> None:
         log.debug("OCR already queued", extra={"document": document_id})
 
 
-@app.task(name="folianto.ocr_document", queue="ocr")
+@app.task(name="folianto.ocr_document", queue=OCR_QUEUE)
 async def ocr_task(document_id: int) -> None:
     """Recognise the text of one scanned document."""
-    async with session_scope() as db:
-        document = await db.get(Document, document_id)
-        if document is None:
-            log.info("document no longer exists", extra={"document": document_id})
-            return
-        recognised = await ocr.ocr_document(db, document, get_settings())
+    recognised = await ocr.ocr_document(document_id, get_settings())
     if recognised:
         await defer_embedding_if_enabled(document_id)
 
@@ -137,7 +141,7 @@ async def prepare_semantic_search() -> bool:
 
 
 @app.periodic(cron=scan_cron(get_settings().scan_interval_minutes), periodic_id="scan_all")
-@app.task(name="folianto.scan_all", queue="scan")
+@app.task(name="folianto.scan_all", queue="scan", priority=PRIORITY)
 async def scan_all(timestamp: int) -> None:
     """Periodically rescan every library and remove expired sessions."""
     async with session_scope() as db:
@@ -180,7 +184,7 @@ async def defer_scan(library_id: int, *, allow_empty: bool = False) -> bool:
     return True
 
 
-@app.task(name="folianto.backup", queue="backup")
+@app.task(name="folianto.backup", queue="backup", priority=PRIORITY)
 async def backup_task() -> str:
     """Make a backup on request (from the web interface or the API)."""
     return (await backups.create_backup(get_settings(), "manual")).name
@@ -196,7 +200,7 @@ async def defer_backup() -> bool:
 
 
 @app.periodic(cron="*/5 * * * *", periodic_id="backup_check")
-@app.task(name="folianto.scheduled_backup", queue="backup")
+@app.task(name="folianto.scheduled_backup", queue="backup", priority=PRIORITY)
 async def scheduled_backup(timestamp: int) -> str | None:
     """Make a backup if the schedule set by an administrator says one is due, and delete the
     oldest scheduled ones beyond the limit. Checked every five minutes."""
@@ -211,7 +215,7 @@ async def scheduled_backup(timestamp: int) -> str | None:
 
 
 @app.periodic(cron=scan_cron(get_settings().ldap_sync_interval_minutes), periodic_id="ldap_sync")
-@app.task(name="folianto.ldap_sync", queue="sync")
+@app.task(name="folianto.ldap_sync", queue="sync", priority=PRIORITY)
 async def ldap_sync(timestamp: int) -> ldap.SyncResult | None:
     """Re-check LDAP users: update their groups and disable those who lost access."""
     settings = get_settings()
@@ -239,8 +243,38 @@ async def ensure_schema() -> bool:
 
 
 async def run_worker(concurrency: int = 2) -> None:
-    """Run the worker until cancelled."""
+    """Run the worker until it is stopped by a signal.
+
+    OCR has a place of its own: it takes minutes to hours per document and runs one document at
+    a time, so a batch of scans would otherwise hold up indexing, backups and everything else.
+    """
     await prepare_semantic_search()
     async with app.open_async():
         log.info("worker started", extra={"concurrency": concurrency})
-        await app.run_worker_async(concurrency=concurrency, install_signal_handlers=True)
+        async with asyncio.TaskGroup() as group:
+            workers = [
+                group.create_task(_work(QUEUES, concurrency)),
+                group.create_task(_work([OCR_QUEUE], 1)),
+            ]
+            with _on_stop_signal(lambda: [worker.cancel() for worker in workers]):
+                await asyncio.wait(workers)
+
+
+async def _work(queues: Sequence[str], concurrency: int) -> None:
+    await app.run_worker_async(
+        queues=list(queues), concurrency=concurrency, install_signal_handlers=False
+    )
+
+
+@contextlib.contextmanager
+def _on_stop_signal(stop: Callable[[], object]) -> Iterator[None]:
+    """Call ``stop`` on SIGINT and SIGTERM. Procrastinate's own handlers serve only one worker."""
+    loop = asyncio.get_running_loop()
+    signals = (signal.SIGINT, signal.SIGTERM)
+    for number in signals:
+        loop.add_signal_handler(number, stop)
+    try:
+        yield
+    finally:
+        for number in signals:
+            loop.remove_signal_handler(number)

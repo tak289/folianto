@@ -51,6 +51,14 @@ async def store_extraction(
     await db.flush()
 
 
+async def locked_document(db: AsyncSession, document_id: int) -> Document | None:
+    """The current state of a document, locked until the end of the transaction, so that
+    indexing and OCR do not store its text at the same time."""
+    return await db.get(
+        Document, document_id, with_for_update={"of": Document}, populate_existing=True
+    )
+
+
 async def index_document(db: AsyncSession, document: Document) -> None:
     """Read a document from its library folder and index it. Failures are recorded on it."""
     path = resolve_document_path(document.folder.path, document.relative_path)
@@ -64,6 +72,7 @@ async def index_document(db: AsyncSession, document: Document) -> None:
         document.error = str(error)[:2000]
         await db.flush()
         return
+    await locked_document(db, document.id)
     await store_extraction(db, document, extracted, checksum)
     await store_thumbnail(db, document)
     log.info(

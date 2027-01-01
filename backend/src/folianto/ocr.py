@@ -15,7 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.config import Settings
-from folianto.indexing import store_extraction
+from folianto.db import session_scope
+from folianto.indexing import locked_document, store_extraction
 from folianto.libraries import resolve_document_path
 from folianto.models import Document, DocumentStatus
 from folianto.pdf import ExtractedDocument, recognise_pages
@@ -48,34 +49,48 @@ async def pending_ids(db: AsyncSession) -> list[int]:
 
 
 async def ocr_document(
-    db: AsyncSession, document: Document, settings: Settings, recognise: Recogniser | None = None
+    document_id: int, settings: Settings, recognise: Recogniser | None = None
 ) -> bool:
-    """Recognise the text of a scanned document and index it. True if text was stored."""
-    if not document.needs_ocr:
-        return False
+    """Recognise the text of a scanned document and index it. True if text was stored.
+
+    Recognition takes minutes to hours, so no transaction is open meanwhile. If the file has
+    changed by then, the result is dropped: the new version goes through OCR on its own.
+    """
+    async with session_scope() as db:
+        document = await db.get(Document, document_id)
+        if document is None or not document.needs_ocr:
+            log.info("nothing to recognise", extra={"document": document_id})
+            return False
+        path = resolve_document_path(document.folder.path, document.relative_path)
+        checksum = document.sha256
     recognise = recognise or recognise_pages
-    path = resolve_document_path(document.folder.path, document.relative_path)
     started = datetime.now(UTC)
+    pages: list[str] | None = None
     try:
         pages = await asyncio.to_thread(recognise, path, settings.ocr_languages, settings.ocr_dpi)
     except Exception:
-        log.exception("OCR failed", extra={"document": document.id, "path": str(path)})
+        log.exception("OCR failed", extra={"document": document_id, "path": str(path)})
+    async with session_scope() as db:
+        document = await locked_document(db, document_id)
+        if document is None or document.sha256 != checksum:
+            log.info("file changed during OCR, result dropped", extra={"document": document_id})
+            return False
+        if pages is not None:
+            extracted = ExtractedDocument(
+                pages=pages, title=document.metadata_title, author=document.author
+            )
+            await store_extraction(db, document, extracted, checksum or "")
         document.ocr_at = started
-        await db.flush()
+        language = document.language
+    if pages is None:
         return False
-    extracted = ExtractedDocument(
-        pages=pages, title=document.metadata_title, author=document.author
-    )
-    await store_extraction(db, document, extracted, document.sha256 or "")
-    document.ocr_at = started
-    await db.flush()
     log.info(
         "document recognised",
         extra={
-            "document": document.id,
+            "document": document_id,
             "path": str(path),
             "pages": len(pages),
-            "language": document.language,
+            "language": language,
             "seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
         },
     )
