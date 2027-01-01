@@ -7,6 +7,8 @@ import { join } from 'node:path';
 const port = Number(process.env.E2E_PORT ?? 8765);
 export const library = process.env.E2E_LIBRARY ?? join(tmpdir(), 'folianto-e2e-library');
 
+export const setupCode = 'e2e-setup-code';
+
 export default defineConfig({
 	testDir: 'e2e',
 	timeout: 60_000,
@@ -31,6 +33,7 @@ export default defineConfig({
 			FOLIANTO_STATIC_DIR: join(import.meta.dirname, 'build'),
 			FOLIANTO_HOST: '127.0.0.1',
 			FOLIANTO_PORT: String(port),
+			FOLIANTO_SETUP_CODE: setupCode,
 			E2E_LIBRARY: library
 		}
 	}

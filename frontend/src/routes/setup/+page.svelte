@@ -4,6 +4,7 @@
 	import { api, call } from '#lib/api/client.ts';
 	import { setUser } from '#lib/session.svelte.ts';
 
+	let setupCode = $state('');
 	let username = $state('admin');
 	let displayName = $state('');
 	let password = $state('');
@@ -22,7 +23,12 @@
 		try {
 			const user = await call(
 				api.POST('/api/v1/setup', {
-					body: { username, password, display_name: displayName }
+					body: {
+						setup_code: setupCode,
+						username,
+						password,
+						display_name: displayName
+					}
 				})
 			);
 			setUser(user);
@@ -39,6 +45,13 @@
 	<h1>Welcome to Folianto</h1>
 	<p>Create the administrator account. You can add libraries and further users afterwards.</p>
 	<form class="stack" onsubmit={submit}>
+		<label>
+			Setup code
+			<span class="muted">
+				(in the server's log, or run <code>folianto setup-code</code> on the server)
+			</span>
+			<input bind:value={setupCode} required autocomplete="off" spellcheck="false" />
+		</label>
 		<label>
 			User name
 			<input

@@ -8,21 +8,33 @@ import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import tokens
+from folianto import accounts, tokens
 from folianto.api.v1 import session as api_session
 from folianto.api.v1.deps import SESSION_COOKIE
 from folianto.app import create_app
 from folianto.config import get_settings
 from folianto.models import User
-from tests.helpers import ADMIN_PASSWORD, USER_PASSWORD, login
+from tests.helpers import ADMIN_PASSWORD, SETUP_CODE, USER_PASSWORD, login
 
 
+@pytest.fixture
+def preset_setup_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOLIANTO_SETUP_CODE", SETUP_CODE)
+
+
+@pytest.mark.usefixtures("preset_setup_code")
 async def test_setup_flow(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/setup")).json() == {"setup_required": True}
     assert (await client.get("/api/v1/info")).json()["setup_required"] is True
 
     response = await client.post(
-        "/api/v1/setup", json={"username": "Admin", "password": "password1", "display_name": "Boss"}
+        "/api/v1/setup",
+        json={
+            "setup_code": SETUP_CODE,
+            "username": "Admin",
+            "password": "password1",
+            "display_name": "Boss",
+        },
     )
     assert response.status_code == 201
     assert response.json()["is_admin"] is True
@@ -30,7 +42,10 @@ async def test_setup_flow(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/session")).json()["username"] == "admin"
 
     assert (await client.get("/api/v1/setup")).json() == {"setup_required": False}
-    again = await client.post("/api/v1/setup", json={"username": "evil", "password": "password1"})
+    again = await client.post(
+        "/api/v1/setup",
+        json={"setup_code": SETUP_CODE, "username": "evil", "password": "password1"},
+    )
     assert again.status_code == 409
     assert again.json() == {"detail": "setup has already been completed"}
     assert again.headers.get("set-cookie") is None
@@ -83,10 +98,50 @@ async def test_setup_page_missing_in_frontend_build(
 
 
 async def test_setup_validates_input(client: httpx.AsyncClient) -> None:
-    short = await client.post("/api/v1/setup", json={"username": "admin", "password": "short"})
-    assert short.status_code == 422
-    bad_name = await client.post("/api/v1/setup", json={"username": "a b", "password": "password1"})
-    assert bad_name.status_code == 422
+    good = {"setup_code": SETUP_CODE, "username": "admin", "password": "password1"}
+    for bad in ({"password": "short"}, {"username": "a b"}):
+        assert (await client.post("/api/v1/setup", json={**good, **bad})).status_code == 422
+
+
+async def test_setup_needs_the_code(client: httpx.AsyncClient, db: AsyncSession) -> None:
+    body = {"setup_code": "guess", "username": "admin", "password": "password1"}
+    refused = await client.post("/api/v1/setup", json=body)
+    assert refused.status_code == 403
+    assert "folianto setup-code" in refused.json()["detail"]
+    assert (await client.get("/api/v1/setup")).json() == {"setup_required": True}
+    code = await accounts.setup_code(db)
+    assert code is not None
+    body["setup_code"] = f" {code.lower().replace('-', ' ')}"
+    assert (await client.post("/api/v1/setup", json=body)).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("settings", "url", "secure"),
+    [
+        ({}, "http://testserver", False),
+        ({}, "https://testserver", True),
+        ({"FOLIANTO_PUBLIC_URL": "https://folianto.example.org"}, "http://testserver", True),
+        ({"FOLIANTO_TLS_SELF_SIGNED": "true"}, "http://testserver", True),
+        ({"FOLIANTO_COOKIE_SECURE": "false"}, "https://testserver", False),
+        ({"FOLIANTO_COOKIE_SECURE": "true"}, "http://testserver", True),
+    ],
+)
+async def test_secure_cookie(
+    client: httpx.AsyncClient,
+    reader: User,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, str],
+    url: str,
+    secure: bool,
+) -> None:
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    response = await client.post(
+        f"{url}/api/v1/session", json={"username": "reader", "password": USER_PASSWORD}
+    )
+    assert response.status_code == 200
+    assert ("secure" in response.headers["set-cookie"].lower()) is secure
 
 
 async def test_login_logout(client: httpx.AsyncClient, reader: User) -> None:

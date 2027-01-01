@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts
-from folianto.models import Session, User
+from folianto.models import AppState, Session, User
 from folianto.security import token_hash
 
 
@@ -91,3 +91,23 @@ async def test_set_password_ends_sessions(db: AsyncSession) -> None:
     assert await accounts.session_user(db, token) is None
     assert await accounts.authenticate(db, "anna", "password2") is user
     assert (await db.scalars(select(User))).one() is user
+
+
+async def test_setup_code_is_stable_until_the_setup_is_done(db: AsyncSession) -> None:
+    code = await accounts.setup_code(db)
+    assert code is not None
+    assert len(code) == 14
+    assert await accounts.setup_code(db) == code
+    assert await accounts.setup_code(db, "preset-code") == "preset-code"
+    await accounts.complete_setup(db, "admin", "password1", "")
+    assert await accounts.setup_code(db) is None
+    assert await accounts.setup_code(db, "preset-code") is None
+    assert await db.get(AppState, accounts.SETUP_CODE_KEY) is None
+
+
+@pytest.mark.parametrize(
+    ("given", "same"),
+    [("ABCD-EFGH-JKLM", True), ("abcdefghjklm", True), ("ABCD EFGH JKLM ", True), ("ABCD", False)],
+)
+def test_same_setup_code(given: str, same: bool) -> None:
+    assert accounts.same_setup_code("ABCD-EFGH-JKLM", given) is same

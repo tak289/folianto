@@ -1,9 +1,11 @@
 """Users, groups, login sessions and the first-run setup."""
 
 import logging
+import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.logs import untrusted
@@ -18,6 +20,9 @@ from folianto.security import (
 log = logging.getLogger(__name__)
 
 SETUP_KEY = "setup_completed"
+SETUP_CODE_KEY = "setup_code"
+# Letters and digits that cannot be mistaken for each other; 12 of them have 59 bits.
+SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 # Colour themes of the web interface; "system" follows the browser's light or dark setting.
 THEMES = ("system", "light", "dark")
@@ -32,12 +37,39 @@ async def setup_completed(db: AsyncSession) -> bool:
     return await db.get(AppState, SETUP_KEY) is not None
 
 
+async def setup_code(db: AsyncSession, preset: str | None = None) -> str | None:
+    """The code that proves access to the server when creating the first administrator, or None
+    once the setup is done. Created on first use unless ``preset`` is given."""
+    if await setup_completed(db):
+        return None
+    if preset:
+        return preset
+    letters = "".join(secrets.choice(SETUP_CODE_ALPHABET) for _ in range(12))
+    code = "-".join(letters[i : i + 4] for i in range(0, 12, 4))
+    # Another process may have been faster; then its code counts.
+    await db.execute(
+        insert(AppState).values(key=SETUP_CODE_KEY, value=code).on_conflict_do_nothing()
+    )
+    stored = await db.scalar(select(AppState.value).where(AppState.key == SETUP_CODE_KEY))
+    return stored or code
+
+
+def same_setup_code(expected: str, given: str) -> bool:
+    """Compare setup codes, ignoring case, dashes and spaces."""
+
+    def plain(code: str) -> bytes:
+        return "".join(code.replace("-", "").split()).upper().encode()
+
+    return secrets.compare_digest(plain(expected), plain(given))
+
+
 async def complete_setup(db: AsyncSession, username: str, password: str, display_name: str) -> User:
     """Create the first administrator and lock the setup. Fails if setup is already done."""
     if await setup_completed(db):
         raise AccountError("setup has already been completed")
     user = await create_user(db, username, password, display_name, is_admin=True)
     db.add(AppState(key=SETUP_KEY, value=datetime.now(UTC).isoformat()))
+    await db.execute(delete(AppState).where(AppState.key == SETUP_CODE_KEY))
     await db.flush()
     log.info("setup completed", extra={"admin": username})
     return user

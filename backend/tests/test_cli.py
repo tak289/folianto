@@ -1,9 +1,12 @@
 import json
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import SecretStr
 
 from folianto import __version__, cli
 from folianto.config import Settings
@@ -176,3 +179,30 @@ def test_failed_backup_exits_with_an_error(
     monkeypatch.setenv("FOLIANTO_PG_DUMP", str(tmp_path / "missing"))
     assert cli.main(["backup"]) == 1
     assert "backup failed: cannot run" in capsys.readouterr().err
+
+
+def test_setup_code_command(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="folianto.cli")
+
+    @asynccontextmanager
+    async def no_database() -> AsyncIterator[None]:
+        yield None
+
+    answers = ["ABCD-EFGH-JKLM", None]
+
+    async def code(db: None, preset: str | None) -> str | None:
+        assert preset == "preset-code"
+        return answers.pop(0)
+
+    monkeypatch.setattr("folianto.db.session_scope", no_database)
+    monkeypatch.setattr("folianto.accounts.setup_code", code)
+    settings = Settings(setup_code=SecretStr("preset-code"))
+    cli.setup_code(settings)
+    assert capsys.readouterr().out == "ABCD-EFGH-JKLM\n"
+    cli.setup_code(settings)
+    assert capsys.readouterr().out == ""
+    assert "already done" in caplog.text

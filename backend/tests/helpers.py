@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 ADMIN_PASSWORD = "admin-password"
 USER_PASSWORD = "user-password"
+SETUP_CODE = "test-setup-code"
 
 
 async def login(http: httpx.AsyncClient, username: str, password: str) -> None:
