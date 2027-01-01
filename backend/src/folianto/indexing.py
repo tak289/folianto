@@ -1,5 +1,6 @@
 """Indexing: stores the extracted text of a document for full-text search."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 
@@ -54,8 +55,9 @@ async def index_document(db: AsyncSession, document: Document) -> None:
     """Read a document from its library folder and index it. Failures are recorded on it."""
     path = resolve_document_path(document.folder.path, document.relative_path)
     try:
-        extracted = extract(path)
-        checksum = sha256(path)
+        # In a thread, so that the worker can go on with other jobs.
+        extracted = await asyncio.to_thread(extract, path)
+        checksum = await asyncio.to_thread(sha256, path)
     except Exception as error:
         log.exception("extraction failed", extra={"document": document.id, "path": str(path)})
         document.status = DocumentStatus.FAILED

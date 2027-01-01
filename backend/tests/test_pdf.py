@@ -1,7 +1,8 @@
 import hashlib
 from pathlib import Path
 
-from folianto.pdf import clean_text, extract, page_count, sha256
+from folianto.pdf import clean_text, extract, sha256
+from folianto.pdf_reader import page_count
 from tests.helpers import ENGLISH, GERMAN, make_pdf
 
 

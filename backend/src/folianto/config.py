@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     ocr_enabled: bool = True
     ocr_languages: str = "deu+eng"  # Tesseract language codes, joined with "+"
     ocr_dpi: int = 300
+    # OCR of one document may take this long.
+    ocr_timeout_minutes: int = Field(default=60, ge=1)
+    # Limits for reading one PDF file: time for its text, and memory (0: no limit).
+    pdf_timeout_seconds: int = Field(default=300, ge=1)
+    pdf_memory_mb: int = Field(default=2048, ge=0)
     # Semantic search: an OpenAI-compatible embeddings endpoint (e.g. Ollama's
     # http://localhost:11434/v1) and the model to use. Off while the URL is unset.
     embedding_url: str | None = None

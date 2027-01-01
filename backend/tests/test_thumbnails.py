@@ -1,11 +1,16 @@
+import asyncio
+import time
 from pathlib import Path
 
 import httpx2 as httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import thumbnails
-from folianto.models import Document, Thumbnail, User
+from folianto.db import get_sessionmaker
+from folianto.models import Document, DocumentStatus, Thumbnail, User
+from folianto.pdf import PdfTimeoutError, RenderedImage
 from tests.helpers import USER_PASSWORD, indexed_library, login
 
 
@@ -74,3 +79,49 @@ async def test_thumbnail_api(
     coffee = await db.scalar(select(Document).where(Document.relative_path == "sub/coffee.pdf"))
     assert coffee is not None
     assert (await admin_client.get(f"/api/v1/documents/{coffee.id}/thumbnail")).status_code == 404
+
+
+async def without_thumbnail(db: AsyncSession, folder: Path) -> Document:
+    await indexed_library(db, folder, [])
+    document = await washer(db)
+    await db.delete(await db.get(Thumbnail, document.id))
+    await db.commit()
+    return document
+
+
+async def test_a_failed_thumbnail_is_not_tried_again(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = await without_thumbnail(db, tmp_path / "manuals")
+    calls = 0
+
+    def fail(path: Path, width: int) -> RenderedImage:
+        nonlocal calls
+        calls += 1
+        time.sleep(0.05)
+        raise PdfTimeoutError("too slow")
+
+    monkeypatch.setattr(thumbnails, "_failed", {})
+    monkeypatch.setattr(thumbnails, "_rendering", asyncio.Semaphore(1))
+    monkeypatch.setattr(thumbnails, "MAX_FAILURES", 1)
+    monkeypatch.setattr(thumbnails, "render_thumbnail", fail)
+    async with get_sessionmaker()() as other:
+        results = await asyncio.gather(
+            thumbnails.thumbnail(db, document), thumbnails.thumbnail(other, document)
+        )
+    assert list(results) == [None, None]
+    assert calls == 1
+    document.sha256 = "changed"  # a new version of the file gets a new chance
+    assert await thumbnails.thumbnail(db, document) is None
+    assert calls == 2
+    assert thumbnails._failed == {document.id: "changed"}
+
+
+async def test_documents_the_worker_has_not_read_are_not_rendered(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = await without_thumbnail(db, tmp_path / "manuals")
+    monkeypatch.setattr(thumbnails, "render_thumbnail", None)
+    for status in (DocumentStatus.PENDING, DocumentStatus.FAILED):
+        document.status = status
+        assert await thumbnails.thumbnail(db, document) is None

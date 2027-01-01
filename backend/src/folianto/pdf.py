@@ -1,62 +1,146 @@
-"""PDF reading built on PyMuPDF. Documents are opened read-only and never written."""
+"""Text, outline, thumbnails and OCR of PDF files, read in a separate process.
 
+PDF files come from anywhere. A broken or malicious one can keep the parser busy for hours, use
+up the memory or exploit a bug in it. Each file is therefore read by a short-lived process
+(:mod:`folianto.pdf_process`) that is stopped after a time limit, may use only so much memory
+and does not get Folianto's secrets in its environment.
+"""
+
+import base64
+import contextlib
 import hashlib
-import re
-from dataclasses import dataclass
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
 from pathlib import Path
+from typing import Any
 
-import pymupdf
+from folianto.config import get_settings
+from folianto.pdf_reader import ExtractedDocument, OutlineEntry, RenderedImage, clean_text
 
-# Below this many characters per page on average, a document is treated as a scan without a
-# usable text layer.
-MIN_CHARS_PER_PAGE = 25
+__all__ = [
+    "ExtractedDocument",
+    "OutlineEntry",
+    "PdfError",
+    "PdfTimeoutError",
+    "RenderedImage",
+    "clean_text",
+    "extract",
+    "outline",
+    "recognise_pages",
+    "render_thumbnail",
+    "sha256",
+]
 
+# Someone may be waiting for a thumbnail or an outline.
+QUICK_TIMEOUT_SECONDS = 20
+# Everything the process gets to see of the environment; above all, no FOLIANTO_* settings.
+ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ", "TMPDIR", "TESSDATA_PREFIX", "LD_LIBRARY_PATH")
 
-@dataclass(frozen=True)
-class ExtractedDocument:
-    pages: list[str]
-    title: str | None
-    author: str | None
-
-    @property
-    def page_count(self) -> int:
-        return len(self.pages)
-
-    @property
-    def needs_ocr(self) -> bool:
-        """True if the document has (almost) no text layer, as with unprocessed scans."""
-        if not self.pages:
-            return False
-        characters = sum(len(page.strip()) for page in self.pages)
-        return characters / len(self.pages) < MIN_CHARS_PER_PAGE
-
-
-def page_count(path: Path) -> int:
-    """Return the number of pages of the PDF at ``path``."""
-    with pymupdf.open(path) as document:
-        return int(document.page_count)
+# OCR uses all processors, so one document at a time is fastest.
+_ocr = threading.Lock()
 
 
-# Control characters except tab, line feed and carriage return. NUL cannot be stored in
-# PostgreSQL; the others are reserved for the search highlight markers.
-_CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+class PdfError(RuntimeError):
+    """The file could not be read."""
 
 
-def clean_text(text: str) -> str:
-    """Remove control characters that must not reach the database."""
-    return _CONTROL_CHARACTERS.sub("", text)
+class PdfTimeoutError(PdfError):
+    """Reading the file took too long."""
+
+
+def _command() -> list[str]:
+    # Keep the current directory out of the module search path, as the packages do.
+    isolation = "-I" if sys.flags.isolated else "-P"
+    return [sys.executable, isolation, "-m", "folianto.pdf_process"]
+
+
+def _environment() -> dict[str, str]:
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name in ENVIRONMENT or name.startswith(("LC_", "OMP_", "PYTHON"))
+    }
+
+
+def _run(operation: str, path: Path, timeout: float, **arguments: Any) -> Any:
+    """Run one function of :mod:`folianto.pdf_reader` in a new process and return its result."""
+    request = {
+        "operation": operation,
+        "path": str(path),
+        "arguments": arguments,
+        "memory_mb": get_settings().pdf_memory_mb,
+        "timeout": timeout,
+    }
+    # The answer goes through a file: its size is limited, and nothing has to be read meanwhile.
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(  # noqa: S603 - a fixed command
+            _command(),
+            stdin=subprocess.PIPE,
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            env=_environment(),
+            cwd="/",
+            start_new_session=True,
+        )
+        try:
+            process.communicate(json.dumps(request).encode(), timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise PdfTimeoutError(f"reading the file took longer than {timeout:g} s") from error
+        finally:
+            _stop(process)
+        output.seek(0)
+        return _result(process.returncode, output.read())
+
+
+def _stop(process: "subprocess.Popen[bytes]") -> None:
+    """End the process and everything it may have started."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def _result(returncode: int, output: bytes) -> Any:
+    try:
+        answer = json.loads(output)
+    except ValueError as error:
+        # Killed by a limit or crashed. MuPDF often reports a lack of memory this way.
+        raise PdfError(
+            f"the PDF reader stopped unexpectedly (exit status {returncode}); "
+            "the file may be damaged or need too much memory"
+        ) from error
+    if "error" in answer:
+        raise PdfError(str(answer["error"]))
+    return answer["result"]
 
 
 def extract(path: Path) -> ExtractedDocument:
     """Extract the text of every page and the title and author metadata."""
-    with pymupdf.open(path) as document:
-        pages = [clean_text(page.get_text("text")) for page in document]
-        metadata = document.metadata or {}
-    return ExtractedDocument(
-        pages=pages,
-        title=clean_text(metadata.get("title") or "").strip() or None,
-        author=clean_text(metadata.get("author") or "").strip() or None,
-    )
+    return ExtractedDocument(**_run("extract", path, get_settings().pdf_timeout_seconds))
+
+
+def outline(path: Path, limit: int = 500) -> list[OutlineEntry]:
+    """The table of contents (bookmarks) of the PDF, at most ``limit`` entries."""
+    entries = _run("outline", path, QUICK_TIMEOUT_SECONDS, limit=limit)
+    return [OutlineEntry(**entry) for entry in entries]
+
+
+def render_thumbnail(path: Path, width: int = 240, quality: int = 80) -> RenderedImage:
+    """Render the first page of the PDF at ``path`` as a JPEG ``width`` pixels wide."""
+    answer = _run("render_thumbnail", path, QUICK_TIMEOUT_SECONDS, width=width, quality=quality)
+    return RenderedImage(**{**answer, "image": base64.b64decode(answer["image"])})
+
+
+def recognise_pages(path: Path, languages: str, dpi: int) -> list[str]:
+    """Recognise the text of every page of the PDF at ``path`` with Tesseract."""
+    timeout = get_settings().ocr_timeout_minutes * 60
+    with _ocr:
+        pages = _run("recognise_pages", path, timeout, languages=languages, dpi=dpi)
+    return [str(page) for page in pages]
 
 
 def sha256(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -66,39 +150,3 @@ def sha256(path: Path, chunk_size: int = 1 << 20) -> str:
         while chunk := file.read(chunk_size):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-@dataclass(frozen=True)
-class OutlineEntry:
-    level: int
-    title: str
-    page: int
-
-
-def outline(path: Path, limit: int = 500) -> list[OutlineEntry]:
-    """The table of contents (bookmarks) of the PDF, at most ``limit`` entries."""
-    with pymupdf.open(path) as document:
-        toc = document.get_toc(simple=True)[:limit]
-    return [
-        OutlineEntry(level=int(lvl), title=str(title), page=int(page)) for lvl, title, page in toc
-    ]
-
-
-@dataclass(frozen=True)
-class RenderedImage:
-    image: bytes
-    width: int
-    height: int
-
-
-def render_thumbnail(path: Path, width: int = 240, quality: int = 80) -> RenderedImage:
-    """Render the first page of the PDF at ``path`` as a JPEG ``width`` pixels wide."""
-    with pymupdf.open(path) as document:
-        page = document[0]  # IndexError for a document without pages
-        zoom = width / page.rect.width
-        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-        return RenderedImage(
-            image=pixmap.tobytes("jpg", jpg_quality=quality),
-            width=pixmap.width,
-            height=pixmap.height,
-        )

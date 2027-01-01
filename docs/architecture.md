@@ -80,10 +80,12 @@ backend/
     logs.py                   logging configuration (text or JSON)
     models.py                 database tables (SQLAlchemy)
     security.py               password hashing, session tokens
+    throttle.py               limits failed logins
     accounts.py               setup, users, sessions
     libraries.py              libraries, access rules, safe file paths
     scanner.py                finds new, changed and removed files
-    pdf.py, language.py       text extraction, thumbnails, language detection
+    pdf.py, pdf_process.py    runs the PDF reader in a separate, limited process
+    pdf_reader.py, language.py  text extraction, thumbnails, OCR, language detection
     thumbnails.py             first-page thumbnails (stored, rendered on demand)
     indexing.py               stores extracted pages for search
     search.py                 full-text and hybrid search

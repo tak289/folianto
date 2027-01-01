@@ -7,12 +7,10 @@ become searchable; the files themselves are never changed.
 import asyncio
 import logging
 import shutil
-import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pymupdf
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,29 +18,16 @@ from folianto.config import Settings
 from folianto.indexing import store_extraction
 from folianto.libraries import resolve_document_path
 from folianto.models import Document, DocumentStatus
-from folianto.pdf import ExtractedDocument, clean_text
+from folianto.pdf import ExtractedDocument, recognise_pages
 
 log = logging.getLogger(__name__)
 
 Recogniser = Callable[[Path, str, int], list[str]]
 
-# MuPDF's Tesseract binding (Leptonica) must not be used from two threads at once, so the
-# worker recognises one document at a time.
-_TESSERACT = threading.Lock()
-
 
 def available(settings: Settings) -> bool:
     """True if OCR is switched on and Tesseract is installed."""
     return settings.ocr_enabled and shutil.which("tesseract") is not None
-
-
-def recognise_pages(path: Path, languages: str, dpi: int) -> list[str]:
-    """Recognise the text of every page of the PDF at ``path`` with Tesseract."""
-    with _TESSERACT, pymupdf.open(path) as document:
-        return [
-            clean_text(page.get_textpage_ocr(language=languages, dpi=dpi, full=True).extractText())
-            for page in document
-        ]
 
 
 def pending(document: Document) -> bool:

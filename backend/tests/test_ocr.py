@@ -7,7 +7,7 @@ from procrastinate import testing
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import jobs, libraries, ocr
+from folianto import jobs, libraries, ocr, pdf
 from folianto.api.v1.documents import documents_out
 from folianto.config import Settings
 from folianto.indexing import index_document
@@ -155,7 +155,7 @@ async def test_periodic_scan_queues_pending_ocr(
 @needs_tesseract
 def test_recognise_pages_reads_a_scan(tmp_path: Path) -> None:
     path = make_scan(tmp_path / "scan.pdf", [GERMAN])
-    [text] = ocr.recognise_pages(path, "deu+eng", 300)
+    [text] = pdf.recognise_pages(path, "deu+eng", 300)
     assert "Waschmaschine" in text
 
 
@@ -169,39 +169,3 @@ async def test_scanned_manual_is_found_after_ocr(db: AsyncSession, tmp_path: Pat
         select(func.count()).select_from(Page).where(Page.text.contains("Waschmaschine"))
     )
     assert count == 1
-
-
-def test_recognition_runs_one_document_at_a_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """MuPDF's Tesseract binding must not be used from two threads at once."""
-    import threading
-    import time
-
-    active, peak = 0, 0
-    guard = threading.Lock()
-
-    class Document:
-        def __enter__(self) -> list[object]:
-            nonlocal active, peak
-            with guard:
-                active += 1
-                peak = max(peak, active)
-            time.sleep(0.05)
-            return []
-
-        def __exit__(self, *args: object) -> None:
-            nonlocal active
-            with guard:
-                active -= 1
-
-    monkeypatch.setattr("pymupdf.open", lambda path: Document())
-    threads = [
-        threading.Thread(target=ocr.recognise_pages, args=(tmp_path / "a.pdf", "eng", 72))
-        for _ in range(3)
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert peak == 1
