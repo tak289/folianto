@@ -10,12 +10,14 @@ listed. The outcome of the last attempt is kept in ``status.json`` next to the b
 
 import asyncio
 import contextlib
+import fcntl
 import json
 import logging
 import os
 import re
 import tempfile
-from collections.abc import Iterable
+import time
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -37,6 +39,7 @@ SCHEDULE_KEY = "backup_schedule"
 TIMESTAMP = "%Y%m%dT%H%M%SZ"
 NAME = re.compile(r"^folianto-(\d{8}T\d{6}Z)-(manual|scheduled)\.dump$")
 PARTIAL = ".partial"
+STALE_SECONDS = 3600  # a dump that is being written changes more often than this
 STATUS_FILE = "status.json"
 # The job queue is not restored: its jobs belong to the moment of the backup.
 EXCLUDED_TABLE_DATA = "procrastinate_*"
@@ -162,7 +165,37 @@ def list_backups(directory: Path) -> list[Backup]:
 
 def in_progress(directory: Path) -> bool:
     """Whether a backup is being written right now."""
-    return directory.is_dir() and any(directory.glob(f"*{PARTIAL}"))
+    return directory.is_dir() and any(_in_use(path) for path in directory.glob(f"*{PARTIAL}"))
+
+
+def _in_use(partial: Path) -> bool:
+    """Whether a backup is still being written to this file: its writer holds a lock on it."""
+    try:
+        with partial.open("rb+") as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (FileNotFoundError, BlockingIOError) as error:
+        return isinstance(error, BlockingIOError)
+    except OSError:  # no permission, or a file system without locks: go by the last change
+        with contextlib.suppress(OSError):
+            return time.time() - partial.stat().st_mtime < STALE_SECONDS
+        return True
+    return False
+
+
+def remove_stale(directory: Path) -> list[str]:
+    """Delete what is left of backups that were interrupted (by a crash or a power failure)."""
+    removed = []
+    for path in sorted(directory.glob(f"folianto-*{PARTIAL}")) if directory.is_dir() else []:
+        if _in_use(path):
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            log.warning("cannot delete", extra={"backup": path.name, "error": str(error)})
+            continue
+        log.info("incomplete backup deleted", extra={"backup": path.name})
+        removed.append(path.name)
+    return removed
 
 
 def backup_path(directory: Path, name: str) -> Path:
@@ -198,7 +231,15 @@ def _write_status(directory: Path, now: datetime, error: str | None) -> None:
         "last_success": last_success.isoformat() if last_success else None,
         "last_error": error,
     }
-    (directory / STATUS_FILE).write_text(json.dumps(data, indent=2) + "\n")
+    temporary = directory / f".{STATUS_FILE}.{os.getpid()}"
+    try:
+        temporary.write_text(json.dumps(data, indent=2) + "\n")
+        match_owner(temporary, directory)
+        temporary.replace(directory / STATUS_FILE)
+    except OSError as failure:  # the backup itself is what counts
+        log.warning("cannot store the backup status", extra={"error": str(failure)})
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def connection(settings: Settings) -> tuple[str, dict[str, str]]:
@@ -239,7 +280,13 @@ async def run(args: list[str], env: dict[str, str], *, all_errors: bool = False)
     Raises :class:`BackupError` if it fails, with its last message or all of them.
     """
     process = await _start(args, env, stdout=asyncio.subprocess.PIPE)
-    stdout, stderr = await process.communicate()
+    try:
+        stdout, stderr = await process.communicate()
+    except asyncio.CancelledError:  # the worker is stopping
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        await process.wait()
+        raise
     if process.returncode != 0:
         message = _message(args[0], process.returncode, stderr)
         raise BackupError(message if all_errors else message.splitlines()[-1])
@@ -254,6 +301,7 @@ async def create_backup(settings: Settings, kind: Kind, now: datetime | None = N
         directory.mkdir(mode=0o750, parents=True, exist_ok=True)
     except OSError as error:
         raise BackupError(f"cannot create the backup directory {directory}: {error}") from error
+    remove_stale(directory)
     target = directory / backup_name(kind, now)
     partial = target.with_name(target.name + PARTIAL)
     dsn, env = connection(settings)
@@ -265,12 +313,10 @@ async def create_backup(settings: Settings, kind: Kind, now: datetime | None = N
         f"--dbname={dsn}",
     ]
     try:
-        await run(args, env)
-        partial.chmod(0o600)  # the dump holds password hashes and tokens
-        match_owner(partial, directory)
-        partial.rename(target)
+        with _locked_file(partial, directory):
+            await run(args, env)
+            partial.rename(target)
     except (BackupError, OSError) as error:
-        partial.unlink(missing_ok=True)
         _write_status(directory, now, str(error))
         log.error("backup failed", extra={"backup": target.name, "error": str(error)})
         raise BackupError(str(error)) from error
@@ -280,6 +326,20 @@ async def create_backup(settings: Settings, kind: Kind, now: datetime | None = N
     )
     log.info("backup created", extra={"backup": backup.name, "bytes": backup.size})
     return backup
+
+
+@contextlib.contextmanager
+def _locked_file(path: Path, directory: Path) -> Iterator[None]:
+    """Create ``path`` for a dump, readable only by its owner from the start (it will hold
+    password hashes and tokens), and lock it as long as it is written. Gone if that fails."""
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600), "rb") as file:
+        try:
+            with contextlib.suppress(OSError):  # not every file system has locks
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            match_owner(path, directory)
+            yield
+        finally:
+            path.unlink(missing_ok=True)  # after a success it has its final name
 
 
 def match_owner(path: Path, directory: Path) -> None:
