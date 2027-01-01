@@ -14,12 +14,13 @@ import logging
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Iterable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import cast
 
 import bonsai
 from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts
@@ -30,6 +31,10 @@ from folianto.models import Group, Session, User
 log = logging.getLogger(__name__)
 
 SOURCE = "ldap"
+# Lengths of the database columns.
+MAX_NAME = 64
+MAX_DISPLAY_NAME = 128
+MANY_USERS = 3  # fewer users than this may all lose access at once
 
 # Where the common distributions keep their CA bundle. The LDAP library brings its own TLS
 # library, which does not know the system's certificate store.
@@ -49,6 +54,10 @@ class LdapUnavailableError(Exception):
     """The directory could not be asked: not reachable, TLS failed or the service bind failed."""
 
 
+class NotUniqueError(Exception):
+    """Several directory entries have the same username."""
+
+
 @dataclass(frozen=True)
 class LdapUser:
     """A user as the directory describes them."""
@@ -63,6 +72,8 @@ class LdapUser:
 class SyncResult:
     updated: int = 0
     disabled: int = 0
+    failed: int = 0  # could not be checked or stored
+    kept: int = 0  # seem to have lost access, but are too many to be true
 
 
 def default_ca_bundle(candidates: Iterable[Path] = CA_BUNDLES) -> Path | None:
@@ -161,6 +172,7 @@ class Directory:
     async def _find_user(
         self, connection: bonsai.LDAPConnection, username: str
     ) -> bonsai.LDAPEntry | None:
+        """The entry with this username, None without one. Raises :class:`NotUniqueError`."""
         settings = self.settings
         name = bonsai.escape_filter_exp(username.strip())
         filter_exp = f"(&{settings.ldap_user_filter}({settings.ldap_username_attribute}={name}))"
@@ -170,14 +182,13 @@ class Directory:
             filter_exp,
             [settings.ldap_username_attribute, settings.ldap_display_name_attribute],
         )
-        if len(entries) != 1:
-            if entries:
-                log.warning(
-                    "LDAP username is not unique",
-                    extra={"user": untrusted(username), "count": len(entries)},
-                )
-            return None
-        return entries[0]
+        if len(entries) > 1:
+            log.warning(
+                "LDAP username is not unique",
+                extra={"user": untrusted(username), "count": len(entries)},
+            )
+            raise NotUniqueError(f"{len(entries)} directory entries have the same username")
+        return entries[0] if entries else None
 
     async def _groups(
         self, connection: bonsai.LDAPConnection, dn: str, username: str
@@ -202,7 +213,9 @@ class Directory:
         return LdapUser(
             dn=dn,
             username=username,
-            display_name=_first(entry, settings.ldap_display_name_attribute) or username,
+            display_name=(_first(entry, settings.ldap_display_name_attribute) or username)[
+                :MAX_DISPLAY_NAME
+            ],
             groups=await self._groups(connection, dn, username),
         )
 
@@ -229,7 +242,10 @@ class Directory:
         if not usable_password(password):
             return None
         async with self._connection() as connection:
-            entry = await self._find_user(connection, username)
+            try:
+                entry = await self._find_user(connection, username)
+            except NotUniqueError:
+                return None
             if entry is None:
                 log.info("LDAP user not found", extra={"user": untrusted(username)})
                 return None
@@ -239,7 +255,10 @@ class Directory:
             return await self._user(connection, entry)
 
     async def lookup(self, username: str) -> LdapUser | None:
-        """The directory user named ``username`` (without checking a password), or None."""
+        """The directory user named ``username`` (without checking a password), or None.
+
+        Raises :class:`NotUniqueError` if there are several.
+        """
         async with self._connection() as connection:
             entry = await self._find_user(connection, username)
             return None if entry is None else await self._user(connection, entry)
@@ -276,6 +295,9 @@ async def _sync_groups(
     if settings.ldap_create_groups:
         existing = {name.lower() for name in await db.scalars(select(Group.name))}
         for name in sorted(entry.groups - existing):
+            if len(name) > MAX_NAME:
+                log.warning("LDAP group name is too long", extra={"group": untrusted(name)})
+                continue
             db.add(Group(name=name, description="Created from LDAP"))
             log.info("group created from LDAP", extra={"group": name})
         await db.flush()
@@ -308,6 +330,9 @@ async def apply(
     """
     if not may_log_in(settings, entry):
         log.warning("LDAP user not in the required group", extra={"user": entry.username})
+        return None
+    if len(entry.username) > MAX_NAME:
+        log.warning("LDAP username is too long", extra={"user": untrusted(entry.username)})
         return None
     user = await accounts.user_by_name(db, entry.username)
     if user is None:
@@ -364,6 +389,9 @@ async def sync_users(db: AsyncSession, settings: Settings, directory: Directory)
     an administrator can enable them again. The others get their name, administrator flag and
     groups updated. Raises :class:`LdapUnavailableError` (and changes nothing) when the directory
     cannot be asked.
+
+    A problem with one user does not stop the others. If most users seem to have lost access, a
+    mistake in the directory or in the settings is more likely, so nobody is disabled then.
     """
     result = SyncResult()
     users = list(
@@ -372,19 +400,36 @@ async def sync_users(db: AsyncSession, settings: Settings, directory: Directory)
     if not users:
         return result
     ldap_groups = await directory.group_names() if settings.ldap_sync_groups else frozenset()
+    lost: list[tuple[User, str]] = []
     for user in users:
-        entry = await directory.lookup(user.username)
-        if entry is None:
-            await disable(db, user, "not in the directory")
-            result.disabled += 1
-        elif not may_log_in(settings, entry):
-            await disable(db, user, "not in the required group")
-            result.disabled += 1
+        username = user.username
+        try:
+            entry = await directory.lookup(username)
+            if entry is None:
+                lost.append((user, "not in the directory"))
+                continue
+            if not may_log_in(settings, entry):
+                lost.append((user, "not in the required group"))
+                continue
+            async with db.begin_nested():
+                await apply(db, settings, entry, ldap_groups)
+        except (NotUniqueError, SQLAlchemyError):
+            log.exception("LDAP user not synchronised", extra={"user": untrusted(username)})
+            result.failed += 1
         else:
-            await apply(db, settings, entry, ldap_groups)
             result.updated += 1
+    limit = settings.ldap_sync_max_disabled_percent
+    if len(lost) >= MANY_USERS and len(lost) * 100 > limit * len(users):
+        log.error(
+            "too many LDAP users would be disabled, so none is; if this is right, raise "
+            "FOLIANTO_LDAP_SYNC_MAX_DISABLED_PERCENT",
+            extra={"lost": len(lost), "users": len(users), "limit_percent": limit},
+        )
+        result.kept = len(lost)
+    else:
+        for user, reason in lost:
+            await disable(db, user, reason)
+        result.disabled = len(lost)
     await db.flush()
-    log.info(
-        "LDAP users synchronised", extra={"updated": result.updated, "disabled": result.disabled}
-    )
+    log.info("LDAP users synchronised", extra=asdict(result))
     return result

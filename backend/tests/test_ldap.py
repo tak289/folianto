@@ -157,7 +157,9 @@ async def test_authenticate_rejects(slapd: Slapd, username: str, password: str) 
 
 async def test_username_must_be_unique(slapd: Slapd) -> None:
     ambiguous = directory(slapd, ldap_username_attribute="objectClass")
-    assert await ambiguous.lookup("inetOrgPerson") is None
+    assert await ambiguous.authenticate("inetOrgPerson", "x") is None
+    with pytest.raises(ldap.NotUniqueError):
+        await ambiguous.lookup("inetOrgPerson")
 
 
 async def test_anonymous_search_and_no_groups(slapd: Slapd) -> None:
@@ -389,6 +391,86 @@ async def test_sync_users(db: AsyncSession, slapd: Slapd, groups: dict[str, Grou
     down = Directory(ldap_settings(slapd, ldap_url="ldap://127.0.0.1:1"))
     with pytest.raises(LdapUnavailableError):
         await ldap.sync_users(db, settings, down)
+
+
+class FakeDirectory(Directory):
+    """Answers from a dictionary; a name that is not in it is not in the directory either."""
+
+    def __init__(self, settings: Settings, entries: dict[str, LdapUser | Exception]) -> None:
+        super().__init__(settings)
+        self.entries = entries
+
+    async def lookup(self, username: str) -> LdapUser | None:
+        entry = self.entries.get(username)
+        if isinstance(entry, Exception):
+            raise entry
+        return entry
+
+    async def group_names(self) -> frozenset[str]:
+        return frozenset()
+
+
+def entry(username: str, display_name: str = "New name", *groups: str) -> LdapUser:
+    return LdapUser(f"uid={username}", username, display_name, frozenset(groups))
+
+
+async def active_users(db: AsyncSession, *usernames: str) -> dict[str, User]:
+    return {
+        name: await accounts.create_user(db, name, "unused-password", source="ldap")
+        for name in usernames
+    }
+
+
+async def test_sync_goes_on_after_a_problem_with_one_user(db: AsyncSession) -> None:
+    settings = Settings(ldap_url="ldap://x", ldap_user_base=BASE)
+    users = await active_users(db, "bad", "good", "twice")
+    target = FakeDirectory(
+        settings,
+        {
+            "bad": entry("bad", "x" * 200),  # does not fit into its column
+            "good": entry("good"),
+            "twice": ldap.NotUniqueError("2 entries"),
+        },
+    )
+    assert await ldap.sync_users(db, settings, target) == ldap.SyncResult(updated=1, failed=2)
+    await db.commit()
+    for user in users.values():
+        await db.refresh(user)
+    assert users["good"].display_name == "New name"
+    assert users["bad"].display_name == "bad"
+    assert all(user.is_active for user in users.values())
+
+
+async def test_sync_does_not_disable_most_users(
+    db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = Settings(ldap_url="ldap://x", ldap_user_base=BASE)
+    users = await active_users(db, "a", "b", "c", "d")
+    target = FakeDirectory(settings, {"a": entry("a")})
+    assert await ldap.sync_users(db, settings, target) == ldap.SyncResult(updated=1, kept=3)
+    assert all(user.is_active for user in users.values())
+    assert "FOLIANTO_LDAP_SYNC_MAX_DISABLED_PERCENT" in caplog.text
+
+    confirmed = settings.model_copy(update={"ldap_sync_max_disabled_percent": 100})
+    assert await ldap.sync_users(db, confirmed, target) == ldap.SyncResult(updated=1, disabled=3)
+
+
+async def test_names_that_do_not_fit(db: AsyncSession) -> None:
+    settings = Settings(ldap_url="ldap://x", ldap_user_base=BASE, ldap_create_groups=True)
+    assert await ldap.apply(db, settings, entry("u" * 65), frozenset()) is None
+    user = await ldap.apply(db, settings, entry("anna", "Anna", "g" * 65, "short"), frozenset())
+    assert user is not None
+    assert names(user) == {"short"}
+
+
+async def test_long_display_name_is_cut(slapd: Slapd) -> None:
+    dn = await slapd.add_person("long", "L" * 200, "password-of-long")
+    try:
+        found = await directory(slapd).lookup("long")
+    finally:
+        await slapd.delete(dn)
+    assert found is not None
+    assert found.display_name == "L" * 128
 
 
 # Background job
