@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { documentName, fileName, formatBytes, formatDate, thumbnailUrl } from './format';
+import {
+	documentName,
+	fileName,
+	formatBytes,
+	formatDate,
+	thumbnailUrl,
+	errorMessage
+} from './format';
 
 describe('format', () => {
 	it('formats sizes', () => {
@@ -21,5 +28,12 @@ describe('format', () => {
 
 	it('links thumbnails', () => {
 		expect(thumbnailUrl(7)).toBe('/api/v1/documents/7/thumbnail');
+	});
+});
+
+describe('errorMessage', () => {
+	it('takes the message of an error and the text of anything else', () => {
+		expect(errorMessage(new Error('offline'))).toBe('offline');
+		expect(errorMessage('offline')).toBe('offline');
 	});
 });
