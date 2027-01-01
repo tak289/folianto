@@ -8,8 +8,11 @@
 		"render": "node render.js"
 	},
 	"devDependencies": {
+		"@fontsource/alegreya": "^6.0.3",
 		"@fontsource/andika": "^6.0.3",
 		"@fontsource/bebas-neue": "^6.0.2",
+		"@fontsource/bodoni-moda": "^6.0.2",
+		"@fontsource/cinzel": "^6.0.1",
 		"@fontsource/cormorant-garamond": "^6.0.3",
 		"@fontsource/courier-prime": "^6.0.2",
 		"@fontsource/eb-garamond": "^6.0.3",
@@ -23,6 +26,7 @@
 		"@fontsource/libre-baskerville": "^6.0.2",
 		"@fontsource/libre-caslon-text": "^6.0.1",
 		"@fontsource/lora": "^6.0.3",
+		"@fontsource/mountains-of-christmas": "^6.0.0",
 		"@fontsource/old-standard-tt": "^6.0.2",
 		"@fontsource/pinyon-script": "^6.0.2",
 		"@fontsource/playfair-display": "^6.0.2",
@@ -30,6 +34,7 @@
 		"@fontsource/source-sans-3": "^6.0.2",
 		"@fontsource/space-grotesk": "^6.0.2",
 		"@fontsource/special-elite": "^6.0.0",
+		"@fontsource/spectral": "^6.0.2",
 		"@fontsource/stix-two-math": "^6.0.0",
 		"@fontsource/stix-two-text": "^6.0.2",
 		"@fontsource/texturina": "^6.0.2",

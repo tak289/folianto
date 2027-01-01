@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blocks, escape, fontLinks, inline, page, paragraphs, readText, sections, stanzas } from './lib.js';
+import { blocks, escape, fontLinks, inline, page, paragraphs, prose, readText, sections, stanzas } from './lib.js';
 
 test('escape and inline', () => {
 	assert.equal(escape('a < b & c > d'), 'a &lt; b &amp; c &gt; d');
@@ -30,4 +30,11 @@ test('page with fonts', () => {
 
 test('readText reads from texts/', () => {
 	assert.throws(() => readText('missing.txt'), /ENOENT/);
+});
+
+test('prose sets indented blocks, tables and side notes apart', () => {
+	assert.equal(prose('One[2]\ntwo'), '<p>One<sup>2</sup> two</p>');
+	assert.equal(prose('Song:\n\n    a\n    b'), '<p>Song:</p>\n<p class="inset">a<br>b</p>');
+	assert.equal(prose('ships     100\nguns      20'), '<pre class="table">ships     100\nguns      20</pre>');
+	assert.equal(prose('[Sidenote: Open\nwindows.]'), '<aside>Open\nwindows.</aside>');
 });

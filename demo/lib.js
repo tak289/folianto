@@ -37,6 +37,32 @@ export function stanzas(text) {
 		.join('\n');
 }
 
+/**
+ * The text of a book as HTML. Indented blocks are set apart (class "inset", or "table" where
+ * columns are aligned with spaces), [Sidenote: …] becomes an <aside>, and [1] a raised number.
+ */
+export function prose(text) {
+	return blocks(text)
+		.map((block) => {
+			const html = inline(block).replace(/\[(\d+)\]/g, '<sup>$1</sup>');
+			const note = /^\[Sidenote: ([^]*)\]$/.exec(html);
+			if (note) return `<aside>${note[1]}</aside>`;
+			const lines = html.split('\n');
+			if (lines.some((line) => /\S {3,}\S/.test(line))) return `<pre class="table">${html}</pre>`;
+			if (lines.every((line) => /^ {2,}/.test(line)))
+				return `<p class="inset">${lines.map((line) => line.trim()).join(lines[0].length < 60 ? '<br>' : ' ')}</p>`;
+			return `<p>${html.replace(/\s+/g, ' ').trim()}</p>`;
+		})
+		.join('\n');
+}
+
+/** The chapters of a book from texts/, whose headings start with "# ". */
+export function chapters(name, title = (heading) => `<h2>${inline(heading)}</h2>`) {
+	return sections(readText(name), /^# /)
+		.map(({ heading, text }, i) => `<section>${heading ? title(heading.slice(2), i) : ''}${prose(text)}</section>`)
+		.join('\n');
+}
+
 /** A file from texts/. */
 export function readText(name) {
 	return readFileSync(new URL(`texts/${name}`, import.meta.url), 'utf8');
