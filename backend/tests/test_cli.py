@@ -1,7 +1,10 @@
 import json
 import logging
+import ssl
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -53,6 +56,57 @@ def test_alembic_config_keeps_percent_encoded_passwords() -> None:
     url = "postgresql+psycopg://folianto:p%2Bs%2Fw%3Drd@db/folianto"
     config = cli.alembic_config(Settings(database_url=url))
     assert config.get_main_option("sqlalchemy.url") == url
+
+
+@pytest.mark.parametrize(
+    ("settings", "url"),
+    [
+        (Settings(), "http://127.0.0.1:8000/api/v1/health"),
+        (Settings(host="0.0.0.0", port=9000), "http://127.0.0.1:9000/api/v1/health"),  # noqa: S104
+        (Settings(host="::", tls_self_signed=True), "https://[::1]:8000/api/v1/health"),
+        (Settings(host="192.0.2.1"), "http://192.0.2.1:8000/api/v1/health"),
+    ],
+)
+def test_health_url(settings: Settings, url: str) -> None:
+    assert cli.health_url(settings) == url
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200 if self.path == "/api/v1/health" else 404)
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.mark.parametrize("tls", [False, True])
+def test_healthcheck(
+    tls: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = HTTPServer(("127.0.0.1", 0), HealthHandler)
+    settings = Settings(
+        port=server.server_port,
+        tls_self_signed=tls,
+        tls_dir=tmp_path,
+        tls_hostnames=["folianto.example.org"],
+    )
+    if tls:
+        options = cli.uvicorn_options(settings)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(options["ssl_certfile"], options["ssl_keyfile"])
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    try:
+        assert cli.main(["healthcheck"]) == 0
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    assert cli.main(["healthcheck"]) == 1
+    assert "healthcheck failed: " in capsys.readouterr().err
 
 
 def test_serve_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:

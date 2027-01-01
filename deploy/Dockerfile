@@ -52,8 +52,8 @@ ENV PATH=/opt/folianto/bin:$PATH \
 WORKDIR /var/lib/folianto
 VOLUME ["/var/lib/folianto", "/var/backups/folianto"]
 EXPOSE 8000
-HEALTHCHECK --interval=10s --timeout=3s --start-period=10s \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s \
+  CMD ["folianto", "healthcheck"]
 # Starts as root to prepare the mounted folders, then runs Folianto as the user "folianto".
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["folianto", "serve"]
