@@ -13,7 +13,7 @@ from folianto.config import get_settings
 router = APIRouter(tags=["search"])
 
 
-@router.get("/search", responses=problems(400))
+@router.get("/search", responses=problems(400, 503))
 async def search_documents(
     user: CurrentUser,
     db: Db,
@@ -33,6 +33,10 @@ async def search_documents(
             "Default: hybrid if semantic search is configured, otherwise text."
         ),
     ] = None,
+    language: Annotated[
+        str | None,
+        Query(pattern="^[a-z]{2}$", description="Only documents in this language (e.g. de)."),
+    ] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> SearchResult:
@@ -49,9 +53,14 @@ async def search_documents(
             embedder=semantic.embedder(get_settings()),
             limit=limit,
             offset=offset,
+            language=language,
         )
-    except semantic.SemanticSearchError as error:
+    except semantic.NotConfiguredError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+    except semantic.SemanticSearchError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the embedding service is not available"
+        ) from error
     documents = await documents_out(db, sorted({hit.document_id for hit in hits}))
     return SearchResult(
         query=q,

@@ -369,6 +369,18 @@ async def test_search_api_modes(
 
     embedder = FakeEmbedder()
     await embedded_library(db, tmp_path, embedder)
+
+    # A failure of the service is not the caller's mistake.
+    monkeypatch.setattr(
+        semantic,
+        "embedder",
+        lambda settings: OpenAIEmbedder(
+            "http://x/v1", "m", http=embeddings_service([], status=500)
+        ),
+    )
+    response = await http.get("/api/v1/search", params={"q": "laundry", "mode": "semantic"})
+    assert response.status_code == 503
+
     monkeypatch.setattr(semantic, "embedder", lambda settings: embedder)
     response = await http.get("/api/v1/search", params={"q": "laundry", "mode": "semantic"})
     assert response.status_code == 200

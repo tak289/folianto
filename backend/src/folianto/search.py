@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import semantic
-from folianto.semantic import Embedder, SemanticSearchError
+from folianto.semantic import Embedder, NotConfiguredError, SemanticSearchError
 
 log = logging.getLogger(__name__)
 
@@ -258,7 +258,7 @@ async def find_pages(
             language=language,
         )
     if not available or embedder is None:
-        raise SemanticSearchError("semantic search is not configured")
+        raise NotConfiguredError("semantic search is not configured")
     if not query.strip() or not library_ids:
         return []
     try:

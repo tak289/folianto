@@ -2310,6 +2310,8 @@ export interface operations {
 				library_id?: number | null;
 				/** @description text: by words; semantic: by meaning; hybrid: both combined. Default: hybrid if semantic search is configured, otherwise text. */
 				mode?: components['schemas']['SearchMode'] | null;
+				/** @description Only documents in this language (e.g. de). */
+				language?: string | null;
 				offset?: number;
 				limit?: number;
 			};
@@ -2348,6 +2350,15 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
 				};
 			};
 		};

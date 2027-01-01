@@ -36,7 +36,11 @@ PROBE = "dimension probe"
 
 
 class SemanticSearchError(Exception):
-    """Semantic search is not configured, or the embedding service failed."""
+    """Semantic search is not possible; by itself: the embedding service failed."""
+
+
+class NotConfiguredError(SemanticSearchError):
+    """Semantic search is switched off, or its table does not exist (yet)."""
 
 
 class TextRejectedError(SemanticSearchError):
