@@ -854,6 +854,8 @@ export interface components {
 			setup_required: boolean;
 			/** Ldap Enabled */
 			ldap_enabled: boolean;
+			/** Oauth Enabled */
+			oauth_enabled: boolean;
 			/** Documents */
 			documents: number;
 			/** Documents Pending */
@@ -971,6 +973,16 @@ export interface components {
 			/** Is Active */
 			is_active: boolean;
 			/**
+			 * Oauth Login
+			 * @description Tokens of the OAuth provider are allowed although the account is local or an administrator's.
+			 */
+			oauth_login: boolean;
+			/**
+			 * Oauth Identity
+			 * @description Issuer and subject of the linked identity at the OAuth provider.
+			 */
+			oauth_identity: string | null;
+			/**
 			 * Theme
 			 * @enum {string}
 			 */
@@ -986,13 +998,18 @@ export interface components {
 			password?: string | null;
 			/**
 			 * Revoke Tokens
-			 * @description With a new password, also revoke all access tokens of the user (default: yes).
+			 * @description With a new password, also revoke all access tokens of the user (default: true).
 			 */
 			revoke_tokens?: boolean | null;
 			/** Is Admin */
 			is_admin?: boolean | null;
 			/** Is Active */
 			is_active?: boolean | null;
+			/**
+			 * Oauth Login
+			 * @description Allow or forbid OAuth login; `false` also unlinks the current identity.
+			 */
+			oauth_login?: boolean | null;
 			/** Group Ids */
 			group_ids?: number[] | null;
 		};

@@ -105,3 +105,17 @@ async def test_disabling_a_user_ends_their_access_for_good(
     await db.refresh(reader)
     assert await accounts.session_user(db, session) is None
     assert await tokens.list_tokens(db, reader) == []
+
+
+async def test_oauth_login_switch(
+    admin_client: httpx.AsyncClient, db: AsyncSession, reader: User
+) -> None:
+    url = f"/api/v1/users/{reader.id}"
+    assert (await admin_client.patch(url, json={"oauth_login": True})).json()["oauth_login"]
+    await db.refresh(reader)
+    reader.oauth_identity = "https://idp.example.org/ subject-1"
+    await db.commit()
+    linked = (await admin_client.patch(url, json={"display_name": "R"})).json()
+    assert linked["oauth_identity"] == "https://idp.example.org/ subject-1"
+    unlinked = (await admin_client.patch(url, json={"oauth_login": False})).json()
+    assert (unlinked["oauth_login"], unlinked["oauth_identity"]) == (False, None)

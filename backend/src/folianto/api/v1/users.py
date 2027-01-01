@@ -64,6 +64,10 @@ async def update_user(user_id: int, body: UserUpdate, admin: AdminUser, db: Db) 
         user.is_admin = body.is_admin
     if body.is_active is not None:
         await accounts.set_active(db, user, body.is_active)
+    if body.oauth_login is not None:
+        user.oauth_login = body.oauth_login
+        if not body.oauth_login:
+            user.oauth_identity = None
     if body.group_ids is not None:
         user.groups = await groups_by_id(db, body.group_ids)
     if body.password is not None:
@@ -71,7 +75,9 @@ async def update_user(user_id: int, body: UserUpdate, admin: AdminUser, db: Db) 
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "the password is managed by the directory"
             )
-        await accounts.set_password(db, user, body.password, revoke_tokens=body.revoke_tokens is not False)
+        await accounts.set_password(
+            db, user, body.password, revoke_tokens=body.revoke_tokens is not False
+        )
     await db.commit()
     return UserOut.model_validate(user)
 

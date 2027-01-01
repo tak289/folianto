@@ -23,6 +23,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
@@ -75,6 +76,12 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Colour theme of the web interface: "system" (follow the browser), "light" or "dark".
     theme: Mapped[str] = mapped_column(String(8), default="system", server_default="system")
+    # Allow tokens of the OAuth provider for this account although it is local or an
+    # administrator's (other accounts do not need it).
+    oauth_login: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Issuer and subject of the OAuth identity that belongs to this account. User names may
+    # change hands at the provider, the subject does not.
+    oauth_identity: Mapped[str | None] = mapped_column(Text, unique=True)
     created_at: Mapped[datetime] = _now()
     groups: Mapped[list["Group"]] = relationship(
         secondary=user_groups, back_populates="users", lazy="selectin"

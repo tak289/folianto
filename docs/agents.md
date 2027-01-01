@@ -100,6 +100,16 @@ Users must exist in Folianto with the same name (or be provisioned automatically
 access through their Folianto groups as usual. If the identity provider federates LDAP, user
 names stay the same in both places.
 
+The first token links the person at the provider (the claim `sub`) to the Folianto user of that
+name. From then on only that person can use the account this way, even if user names change at
+the provider. Tokens without a `sub` claim are refused; in Keycloak, the client needs the client
+scope *basic* for it.
+
+**Local accounts and administrators are not linked by themselves**, because at some providers
+people choose their own user name. An administrator allows it for an account under
+**Administration → Users → OAuth login**. Switching it off also removes the link, for example
+when a person has a new account at the provider.
+
 If the MCP client cannot register itself at the identity provider (dynamic client
 registration), create an OAuth client there and enter its client ID in the MCP client.
 

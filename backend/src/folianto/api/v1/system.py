@@ -30,6 +30,7 @@ async def info(db: Db) -> SystemInfo:
         database=f"PostgreSQL {await server_version(db)}",
         setup_required=not await accounts.setup_completed(db),
         ldap_enabled=get_settings().ldap_enabled,
+        oauth_enabled=get_settings().oauth_enabled,
         documents=await db.scalar(select(func.count(Document.id))) or 0,
         documents_pending=pending or 0,
     )

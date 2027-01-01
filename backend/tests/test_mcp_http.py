@@ -169,8 +169,10 @@ def oauth_settings(**extra: Any) -> Settings:
     )
 
 
-async def test_external_token_and_discovery(reader: User) -> None:
+async def test_external_token_and_discovery(db: AsyncSession, reader: User) -> None:
     issuer = Issuer()
+    reader.oauth_login = True
+    await db.commit()
     async with serve(oauth_settings(), issuer) as http:
         missing = await http.post(
             "/mcp", json=rpc("tools/list"), headers=headers(None, "tools/list")

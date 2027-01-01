@@ -36,6 +36,7 @@ async def test_valid_token_maps_to_username() -> None:
         ({"exp": 1}, "rejected"),
         ({"scope": "openid"}, "lacks scopes"),
         ({"preferred_username": ""}, "no 'preferred_username'"),
+        ({"sub": ""}, "no 'sub'"),
     ],
 )
 async def test_invalid_tokens(claims: dict[str, Any], message: str) -> None:
@@ -106,6 +107,7 @@ async def test_introspection() -> None:
         "iss": "https://idp.example.org/",
         "aud": ["folianto"],
         "scope": "documents:read",
+        "sub": "subject-1",
         "preferred_username": "anna",
     }
     identity = await introspecting(

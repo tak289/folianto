@@ -44,3 +44,10 @@ Use `["*"]` only when nothing but the proxy can reach Folianto **and** the proxy
   does not bring them back. Users whom the LDAP synchronisation disables lose their sessions;
   their tokens do not work while they are disabled.
 - **Removing a user from a group** takes effect with their next request.
+
+## Accounts from elsewhere
+
+An LDAP login never takes over a local account of the same name. An OAuth login is linked to an
+account by the provider's fixed user id, and reaches local accounts and administrators only if
+an administrator allowed it; see
+[Connecting agents](agents.md#with-an-external-identity-provider-oauth-21).
