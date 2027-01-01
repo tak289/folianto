@@ -45,7 +45,7 @@ async def test_external_token_without_oauth_is_refused(db: AsyncSession) -> None
 
 
 async def test_external_token_maps_to_existing_user(db: AsyncSession) -> None:
-    user = await accounts.create_user(db, "reader", "password1")
+    user = await accounts.create_user(db, "reader", "password1", source="ldap")
     issuer = Issuer()
     settings, validator = oauth(issuer)
     principal = await bearer_principal(db, issuer.token(), settings, validator)
@@ -79,3 +79,46 @@ async def test_auto_provisioning(db: AsyncSession) -> None:
 def test_sessions_allow_everything() -> None:
     principal = Principal(user=None, method="session", scopes=frozenset())  # type: ignore[arg-type]
     assert principal.allows("anything")
+
+
+@pytest.mark.parametrize(
+    ("source", "is_admin", "allowed"),
+    [("local", False, False), ("local", True, False), ("ldap", True, False), ("ldap", False, True)],
+)
+async def test_local_and_administrator_accounts_need_permission(
+    db: AsyncSession, source: str, is_admin: bool, allowed: bool
+) -> None:
+    user = await accounts.create_user(db, "reader", "password1", source=source, is_admin=is_admin)
+    issuer = Issuer()
+    settings, validator = oauth(issuer, oauth_auto_provision=True)
+    if not allowed:
+        with pytest.raises(AuthError, match="does not allow external login"):
+            await bearer_principal(db, issuer.token(), settings, validator)
+        assert user.oauth_identity is None
+        user.oauth_login = True
+    principal = await bearer_principal(db, issuer.token(), settings, validator)
+    assert principal.user is user
+    assert user.oauth_identity == f"{issuer.url} subject-1"
+
+
+async def test_the_subject_decides_after_linking(db: AsyncSession) -> None:
+    user = await accounts.create_user(db, "reader", "password1", source="ldap")
+    issuer = Issuer()
+    settings, validator = oauth(issuer, oauth_auto_provision=True)
+    await bearer_principal(db, issuer.token(), settings, validator)
+    # Someone else took over the name at the provider.
+    with pytest.raises(AuthError, match="belongs to another login"):
+        await bearer_principal(db, issuer.token(sub="subject-2"), settings, validator)
+    # The owner has a new name there.
+    renamed = issuer.token(preferred_username="someone")
+    assert (await bearer_principal(db, renamed, settings, validator)).user is user
+
+
+async def test_disabled_users_are_not_linked(db: AsyncSession) -> None:
+    user = await accounts.create_user(db, "reader", "password1", source="ldap")
+    user.is_active = False
+    issuer = Issuer()
+    settings, validator = oauth(issuer)
+    with pytest.raises(AuthError, match="no active Folianto user"):
+        await bearer_principal(db, issuer.token(), settings, validator)
+    assert user.oauth_identity is None

@@ -8,6 +8,7 @@
 		type BackupSchedule,
 		type Group,
 		type Library,
+		type SystemInfo,
 		type User
 	} from '#lib/api/client.ts';
 	import { formatBytes, formatDate } from '#lib/format.ts';
@@ -21,6 +22,7 @@
 	let users = $state<User[]>([]);
 	let groups = $state<Group[]>([]);
 	let backups = $state<BackupOverview | null>(null);
+	let oauthEnabled = $state(false);
 	let schedule = $state<BackupSchedule | null>(null);
 	const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 	const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,12 +63,15 @@
 	}
 
 	async function reload(): Promise<void> {
-		[libraries, users, groups, backups] = await Promise.all([
+		let info: SystemInfo;
+		[libraries, users, groups, backups, info] = await Promise.all([
 			call(api.GET('/api/v1/libraries')),
 			call(api.GET('/api/v1/users')),
 			call(api.GET('/api/v1/groups')),
-			call(api.GET('/api/v1/backups'))
+			call(api.GET('/api/v1/backups')),
+			call(api.GET('/api/v1/info'))
 		]);
+		oauthEnabled = info.oauth_enabled;
 		schedule = { ...backups.schedule };
 		// Suggest the browser's time zone while scheduled backups have never been switched on.
 		if (!schedule.enabled && schedule.timezone === 'UTC') schedule.timezone = browserZone;
@@ -212,7 +217,12 @@
 
 	function updateUser(
 		user: User,
-		body: Partial<{ is_admin: boolean; is_active: boolean; group_ids: number[] }>
+		body: Partial<{
+			is_admin: boolean;
+			is_active: boolean;
+			oauth_login: boolean;
+			group_ids: number[];
+		}>
 	): void {
 		void attempt(
 			() =>
@@ -399,7 +409,9 @@
 			<table>
 				<thead>
 					<tr>
-						<th>User</th><th>Groups</th><th>Administrator</th><th>Active</th><th></th>
+						<th>User</th><th>Groups</th><th>Administrator</th><th>Active</th>
+						{#if oauthEnabled}<th>OAuth login</th>{/if}
+						<th></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -443,6 +455,27 @@
 									aria-label="Active"
 								/>
 							</td>
+							{#if oauthEnabled}
+								<td>
+									{#if user.source === 'local' || user.is_admin || user.oauth_identity}
+										<input
+											type="checkbox"
+											checked={user.oauth_login ||
+												Boolean(user.oauth_identity)}
+											onchange={() =>
+												updateUser(user, {
+													oauth_login: !(
+														user.oauth_login || user.oauth_identity
+													)
+												})}
+											aria-label="OAuth login"
+										/>
+									{/if}
+									<span class="muted small" title={user.oauth_identity}>
+										{user.oauth_identity ? 'linked' : 'not linked'}
+									</span>
+								</td>
+							{/if}
 							<td class="actions">
 								{#if user.source === 'local'}
 									<button class="secondary" onclick={() => resetPassword(user)}>

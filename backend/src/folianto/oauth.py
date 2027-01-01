@@ -34,8 +34,14 @@ class OAuthError(Exception):
 class ExternalIdentity:
     username: str
     subject: str
+    issuer: str
     scopes: frozenset[str]
     claims: dict[str, Any]
+
+    @property
+    def key(self) -> str:
+        """Identifies the person at the provider, whatever their current user name is."""
+        return f"{self.issuer} {self.subject}"
 
 
 def token_scopes(claims: dict[str, Any]) -> frozenset[str]:
@@ -74,9 +80,13 @@ class OAuthValidator:
         username = claims.get(self.settings.oauth_username_claim)
         if not isinstance(username, str) or not username.strip():
             raise OAuthError(f"token has no {self.settings.oauth_username_claim!r} claim")
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject:
+            raise OAuthError("token has no 'sub' claim")
         return ExternalIdentity(
             username=username.strip().lower(),
-            subject=str(claims.get("sub", "")),
+            subject=subject,
+            issuer=self.issuer,
             scopes=scopes,
             claims=claims,
         )

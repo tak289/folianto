@@ -60,6 +60,13 @@ class UserOut(BaseModel):
     source: Literal["local", "ldap", "oauth"]
     is_admin: bool
     is_active: bool
+    oauth_login: bool = Field(
+        description="Tokens of the OAuth provider are allowed although the account is local or "
+        "an administrator's."
+    )
+    oauth_identity: str | None = Field(
+        description="Issuer and subject of the linked identity at the OAuth provider."
+    )
     theme: Theme
     groups: list[GroupRef]
 
@@ -85,10 +92,15 @@ class UserUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=1024)
     revoke_tokens: bool | None = Field(
         default=None,
-        description="With a new password, also revoke all access tokens of the user (default: yes).",
+        description="With a new password, also revoke all access tokens of the user "
+        "(default: true).",
     )
     is_admin: bool | None = None
     is_active: bool | None = None
+    oauth_login: bool | None = Field(
+        default=None,
+        description="Allow or forbid OAuth login; `false` also unlinks the current identity.",
+    )
     group_ids: list[int] | None = None
 
 
@@ -187,6 +199,7 @@ class SystemInfo(BaseModel):
     database: str
     setup_required: bool
     ldap_enabled: bool
+    oauth_enabled: bool
     documents: int
     documents_pending: int
 

@@ -10,13 +10,14 @@ import secrets
 from dataclasses import dataclass
 from typing import Literal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts, ldap, tokens
 from folianto.config import Settings
 from folianto.logs import untrusted
 from folianto.models import User
-from folianto.oauth import OAuthError, OAuthValidator
+from folianto.oauth import ExternalIdentity, OAuthError, OAuthValidator
 
 log = logging.getLogger(__name__)
 
@@ -67,16 +68,49 @@ async def bearer_principal(
         identity = await validator.validate(token)
     except OAuthError as error:
         raise AuthError(str(error), error.error) from error
+    user = await oauth_user(db, settings, identity)
+    if user is None or not user.is_active:
+        raise AuthError(f"no active Folianto user {identity.username!r}")
+    return Principal(user, "oauth", identity.scopes | {tokens.SCOPE_DOCUMENTS_READ})
+
+
+async def oauth_user(
+    db: AsyncSession, settings: Settings, identity: ExternalIdentity
+) -> User | None:
+    """The user an external identity belongs to, or None. Raises :class:`AuthError` if there is
+    an account of this name that the identity may not use.
+
+    The first token links the identity to the account of the same name; from then on the
+    provider's subject decides, not the name. At some providers people choose their own user
+    name, so local accounts and administrators are linked only if an administrator allowed it.
+    """
+    user = await db.scalar(select(User).where(User.oauth_identity == identity.key))
+    if user is not None:
+        return user
     user = await accounts.user_by_name(db, identity.username)
-    if user is None and settings.oauth_auto_provision:
+    if user is None:
+        if not settings.oauth_auto_provision:
+            return None
         # The user logs in through the identity provider only; the local password is unusable.
         user = await accounts.create_user(
             db, identity.username, secrets.token_urlsafe(32), identity.username, source="oauth"
         )
         log.info("user provisioned from identity provider", extra={"user": identity.username})
-    if user is None or not user.is_active:
-        raise AuthError(f"no active Folianto user {identity.username!r}")
-    return Principal(user, "oauth", identity.scopes | {tokens.SCOPE_DOCUMENTS_READ})
+    elif user.oauth_identity is not None:
+        log.warning("account belongs to another OAuth identity", extra={"user": user.username})
+        raise AuthError(f"the Folianto user {user.username!r} belongs to another login")
+    elif not user.is_active:
+        return None
+    elif not user.oauth_login and (user.source == "local" or user.is_admin):
+        log.warning("OAuth login not allowed for this account", extra={"user": user.username})
+        raise AuthError(
+            f"the Folianto user {user.username!r} does not allow external login; an "
+            "administrator can switch it on"
+        )
+    user.oauth_identity = identity.key
+    await db.flush()
+    log.info("OAuth identity linked", extra={"user": user.username})
+    return user
 
 
 async def password_login(
