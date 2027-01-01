@@ -4,7 +4,6 @@ These functions parse files that may be broken or made to do harm, so the applic
 call them itself: :mod:`folianto.pdf` runs them in a separate process with limits.
 """
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,12 +41,12 @@ def page_count(path: Path) -> int:
 
 # Control characters except tab, line feed and carriage return. NUL cannot be stored in
 # PostgreSQL; the others are reserved for the search highlight markers.
-_CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CONTROL_CHARACTERS = dict.fromkeys([*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20), 0x7F])
 
 
 def clean_text(text: str) -> str:
     """Remove control characters that must not reach the database."""
-    return _CONTROL_CHARACTERS.sub("", text)
+    return text.translate(_CONTROL_CHARACTERS)
 
 
 def extract(path: Path) -> ExtractedDocument:
