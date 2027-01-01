@@ -45,6 +45,7 @@ class Listing:
 
     files: list[FoundFile] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)  # relative paths of folders and files
+    unsupported: list[str] = field(default_factory=list)  # files that cannot be stored, see below
 
 
 def list_documents(root: str) -> Listing:
@@ -71,20 +72,32 @@ def list_documents(root: str) -> Listing:
             except OSError as error:
                 _unreadable(listing, root, path, error)
                 continue
-            if not S_ISLNK(stat.st_mode):
-                listing.files.append(
-                    FoundFile(
-                        relative_path=str(path.relative_to(root)),
-                        size=stat.st_size,
-                        mtime=datetime.fromtimestamp(stat.st_mtime, UTC),
-                    )
+            if S_ISLNK(stat.st_mode):
+                continue
+            relative_path = str(path.relative_to(root))
+            try:
+                # The database stores text, so the name has to be valid UTF-8. The date of a
+                # damaged file can be outside the range of datetime.
+                relative_path.encode()
+                mtime = datetime.fromtimestamp(stat.st_mtime, UTC)
+            except (ValueError, OverflowError, OSError) as error:
+                log.warning(
+                    "cannot index file", extra={"path": printable(str(path)), "error": str(error)}
                 )
+                listing.unsupported.append(relative_path)
+                continue
+            listing.files.append(FoundFile(relative_path, stat.st_size, mtime))
     return listing
+
+
+def printable(path: str) -> str:
+    """``path`` with bytes that are not valid UTF-8 written as ``\\xe4``."""
+    return os.fsencode(path).decode(errors="backslashreplace")
 
 
 def _unreadable(listing: Listing, root: str, path: Path, error: OSError) -> None:
     """Remember what could not be read, unless it was deleted during the scan."""
-    log.warning("cannot read", extra={"path": str(path), "error": str(error)})
+    log.warning("cannot read", extra={"path": printable(str(path)), "error": str(error)})
     if not isinstance(error, FileNotFoundError):
         listing.unreadable.append(str(path.relative_to(root)))
 
@@ -110,7 +123,7 @@ async def scan_folder(
         listing = await asyncio.to_thread(list_documents, folder.path)
     except FolderUnavailableError as error:
         return await _not_scanned(db, folder, str(error))
-    if known and not listing.files and not listing.unreadable and not allow_empty:
+    if known and listing == Listing() and not allow_empty:
         folder.scan_needs_confirmation = True
         return await _not_scanned(
             db, folder, f"the folder is empty, but had {len(known)} documents; is it mounted?"
@@ -183,13 +196,19 @@ def _is_below(path: str, parents: list[str]) -> bool:
 
 def _describe(listing: Listing) -> str | None:
     """The problems of a scan that was otherwise complete, for the administrators."""
-    return _examples("cannot read", listing.unreadable)
+    problems = [
+        _examples("cannot read", listing.unreadable),
+        _examples(
+            "not indexed because the file name is not valid UTF-8 or the date is invalid",
+            listing.unsupported,
+        ),
+    ]
+    return "; ".join(problem for problem in problems if problem) or None
 
 
 def _examples(problem: str, paths: list[str]) -> str | None:
     if not paths:
         return None
     more = len(paths) - MAX_EXAMPLES
-    return f"{problem}: {', '.join(paths[:MAX_EXAMPLES])}" + (
-        f" and {more} more" if more > 0 else ""
-    )
+    examples = ", ".join(printable(path) for path in paths[:MAX_EXAMPLES])
+    return f"{problem}: {examples}" + (f" and {more} more" if more > 0 else "")
