@@ -9,6 +9,7 @@
 		subscribe,
 		type LogEntry
 	} from '#lib/logger.ts';
+	import { session } from '#lib/session.svelte.ts';
 
 	let info = $state<SystemInfo | null>(null);
 	let infoError = $state('');
@@ -18,11 +19,17 @@
 	const unsubscribe = subscribe((all) => (entries = [...all]));
 	onDestroy(unsubscribe);
 
-	call(api.GET('/api/v1/info'))
-		.then((data) => (info = data))
-		.catch(
-			(cause: unknown) => (infoError = cause instanceof Error ? cause.message : String(cause))
-		);
+	// Versions and counts are only for users who are logged in.
+	if (session.user) {
+		call(api.GET('/api/v1/info'))
+			.then((data) => (info = data))
+			.catch(
+				(cause: unknown) =>
+					(infoError = cause instanceof Error ? cause.message : String(cause))
+			);
+	} else {
+		infoError = 'shown after logging in';
+	}
 
 	function toggleDebug(): void {
 		setDebug(debug, localStorage);
@@ -56,7 +63,7 @@
 	</p>
 	<dl>
 		<dt>Version</dt>
-		<dd>{info?.version ?? '…'}</dd>
+		<dd>{info?.version ?? (infoError || '…')}</dd>
 		<dt>Server</dt>
 		<dd>{info ? `reachable, ${info.database}` : infoError || '…'}</dd>
 		{#if info}

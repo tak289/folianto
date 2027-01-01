@@ -200,7 +200,6 @@ class SearchResult(BaseModel):
 class SystemInfo(BaseModel):
     version: str
     database: str
-    setup_required: bool
     ldap_enabled: bool
     oauth_enabled: bool
     documents: int
