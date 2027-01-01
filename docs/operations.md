@@ -173,6 +173,9 @@ tokens). The job queue's contents are left out. Backups are made by the worker:
 programs of PostgreSQL 18; with the packages, install the client of your server's version
 (`FOLIANTO_PG_DUMP` and `FOLIANTO_PG_RESTORE` point to other programs).
 
+While a backup is written, its name ends in `.partial`. What an interrupted backup leaves behind
+(after a crash or a power failure) is deleted within a few minutes of the next start.
+
 Copy the backup directory to another disk or machine regularly: a backup on the same disk as
 the database does not help when that disk fails.
 

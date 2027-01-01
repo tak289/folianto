@@ -1,3 +1,4 @@
+import fcntl
 from pathlib import Path
 
 import httpx2 as httpx
@@ -20,12 +21,14 @@ def backup_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 async def test_list_backups(admin_client: httpx.AsyncClient, backup_dir: Path) -> None:
     (backup_dir / NAME).write_bytes(b"PGDMP")
-    (backup_dir / "folianto-20270305T000000Z-scheduled.dump.partial").write_bytes(b"")
+    partial = (backup_dir / "folianto-20270305T000000Z-scheduled.dump.partial").open("wb")
+    fcntl.flock(partial, fcntl.LOCK_EX)  # a backup is being written
     (backup_dir / "status.json").write_text(
         '{"last_attempt": "2027-03-05T00:00:00+00:00", "last_success": '
         '"2027-03-04T05:06:07+00:00", "last_error": "disk full"}'
     )
-    response = await admin_client.get("/api/v1/backups")
+    with partial:
+        response = await admin_client.get("/api/v1/backups")
     assert response.status_code == 200
     assert response.json() == {
         "directory": str(backup_dir),

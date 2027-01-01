@@ -204,6 +204,7 @@ async def scheduled_backup(timestamp: int) -> str | None:
     """Make a backup if the schedule set by an administrator says one is due, and delete the
     oldest scheduled ones beyond the limit. Checked every five minutes."""
     settings = get_settings()
+    backups.remove_stale(settings.backup_dir)
     async with session_scope() as db:
         schedule = await backups.get_schedule(db)
     if not backups.due(schedule, datetime.now(UTC), settings.backup_dir):

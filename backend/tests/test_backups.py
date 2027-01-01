@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -7,7 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -91,8 +93,91 @@ def test_in_progress(tmp_path: Path) -> None:
     assert not backups.in_progress(tmp_path / "missing")
     make(tmp_path, "folianto-20270101T000000Z-manual.dump")
     assert not backups.in_progress(tmp_path)
-    make(tmp_path, "folianto-20270201T000000Z-manual.dump.partial")
+    make(tmp_path, PARTIAL)
+    assert not backups.in_progress(tmp_path)  # left over: nobody is writing it
+    with writing(tmp_path / PARTIAL):
+        assert backups.in_progress(tmp_path)
+
+
+PARTIAL = "folianto-20270201T000000Z-manual.dump.partial"
+
+
+@contextlib.contextmanager
+def writing(path: Path) -> Iterator[None]:
+    """Hold the lock of a backup that is being written."""
+    with path.open("rb+") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+
+
+def test_remove_stale(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    assert backups.remove_stale(tmp_path / "missing") == []
+    other = "other.partial"
+    make(tmp_path, PARTIAL, other, "folianto-20270101T000000Z-manual.dump")
+    with writing(tmp_path / PARTIAL):
+        assert backups.remove_stale(tmp_path) == []
+    assert backups.remove_stale(tmp_path) == [PARTIAL]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "folianto-20270101T000000Z-manual.dump",
+        other,
+    ]
+
+
+def test_remove_stale_without_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def no_locks(file: object, operation: int) -> None:
+        raise OSError("not supported")
+
+    monkeypatch.setattr("fcntl.flock", no_locks)
+    make(tmp_path, PARTIAL)
     assert backups.in_progress(tmp_path)
+    assert backups.remove_stale(tmp_path) == []
+    os.utime(tmp_path / PARTIAL, (0, 0))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", lambda self, missing_ok=False: no_locks(self, 0))
+        assert backups.remove_stale(tmp_path) == []
+    assert "cannot delete" in caplog.text
+    assert backups.remove_stale(tmp_path) == [PARTIAL]
+
+
+async def test_dump_is_private_and_locked_while_it_is_written(tmp_path: Path) -> None:
+    check = (
+        "import fcntl, stat\n"
+        "target = next(a for a in sys.argv if a.startswith('--file='))[7:]\n"
+        "with open(target, 'wb') as file:\n"
+        "    print(oct(stat.S_IMODE(os.stat(target).st_mode)), file=sys.stderr)\n"
+        "    try:\n"
+        "        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+        "    except BlockingIOError:\n"
+        "        sys.exit('mode ' + oct(stat.S_IMODE(os.stat(target).st_mode)) + ', locked')\n"
+    )
+    settings = Settings(backup_dir=tmp_path, pg_dump=fake_program(tmp_path, "pg_dump", check))
+    with pytest.raises(backups.BackupError, match=r"^mode 0o600, locked$"):
+        await backups.create_backup(settings, "manual")
+
+
+async def test_stopping_the_worker_stops_the_dump(tmp_path: Path) -> None:
+    slow = "import time\ntime.sleep(60)\n"
+    settings = Settings(backup_dir=tmp_path, pg_dump=fake_program(tmp_path, "pg_dump", slow))
+    task = asyncio.create_task(backups.create_backup(settings, "manual"))
+    await asyncio.sleep(0.2)
+    assert backups.in_progress(tmp_path)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not [name for name in os.listdir(tmp_path) if name.endswith(".partial")]
+
+
+async def test_backup_succeeds_without_its_status(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "status.json").mkdir()  # cannot be replaced by a file
+    settings = Settings(backup_dir=tmp_path, pg_dump=fake_program(tmp_path, "pg_dump", DUMP_OK))
+    backup = await backups.create_backup(settings, "manual")
+    assert backups.list_backups(tmp_path) == [backup]
+    assert "cannot store the backup status" in caplog.text
+    assert not [name for name in os.listdir(tmp_path) if name.startswith(".status")]
 
 
 @pytest.mark.parametrize(
