@@ -50,8 +50,21 @@
 		return lines.join('\n');
 	}
 
+	let copied = $state(false);
+	// Browsers offer the clipboard only over HTTPS and on localhost. Otherwise the report is
+	// shown, to be copied by hand.
+	let reportText = $state('');
+
 	async function copy(): Promise<void> {
-		await navigator.clipboard.writeText(report());
+		copied = false;
+		const text = report();
+		try {
+			await navigator.clipboard.writeText(text);
+			copied = true;
+			reportText = '';
+		} catch {
+			reportText = text;
+		}
 	}
 </script>
 
@@ -84,7 +97,21 @@
 	<p>
 		<button class="secondary" onclick={copy}>Copy report</button>
 		<button class="secondary" onclick={clearEntries}>Clear</button>
+		<span role="status">{copied ? 'Copied.' : ''}</span>
 	</p>
+	{#if reportText}
+		<p>
+			<label>
+				The browser does not allow access to the clipboard. Please copy the report here:
+				<textarea
+					class="report"
+					readonly
+					rows="8"
+					value={reportText}
+					onfocus={(event) => event.currentTarget.select()}></textarea>
+			</label>
+		</p>
+	{/if}
 	<table class="log">
 		<thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead>
 		<tbody>
@@ -111,6 +138,13 @@
 	}
 	dd {
 		margin: 0 0 0.5rem;
+	}
+	.report {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		font-family: monospace;
+		font-size: 0.85rem;
 	}
 	.log {
 		font-size: 0.85rem;
