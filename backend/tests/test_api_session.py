@@ -1,10 +1,14 @@
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx2 as httpx
 import pytest
+from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from folianto.api.v1 import session as api_session
 from folianto.api.v1.deps import SESSION_COOKIE
 from folianto.app import create_app
 from folianto.config import get_settings
@@ -148,3 +152,106 @@ async def test_info(client: httpx.AsyncClient) -> None:
     info = (await client.get("/api/v1/info")).json()
     assert info["database"].startswith("PostgreSQL ")
     assert (info["documents"], info["documents_pending"]) == (0, 0)
+
+
+async def wrong_login(client: httpx.AsyncClient, username: str) -> httpx.Response:
+    return await client.post("/api/v1/session", json={"username": username, "password": "wrong"})
+
+
+async def test_too_many_failed_logins(client: httpx.AsyncClient, reader: User) -> None:
+    for _ in range(10):
+        assert (await wrong_login(client, "reader")).status_code == 401
+    blocked = await client.post(
+        "/api/v1/session", json={"username": "reader", "password": USER_PASSWORD}
+    )
+    assert blocked.status_code == 429
+    assert "try again in 15 minutes" in blocked.json()["detail"]
+    assert 0 < int(blocked.headers["retry-after"]) <= 901
+    # Unknown names are treated alike, so the limit does not tell which users exist.
+    assert (await wrong_login(client, "nobody")).status_code == 401
+
+
+async def test_successful_logins_are_not_limited(client: httpx.AsyncClient, reader: User) -> None:
+    for _ in range(12):
+        await login(client, "reader", USER_PASSWORD)
+
+
+async def test_password_change_is_throttled(client: httpx.AsyncClient, reader: User) -> None:
+    await login(client, "reader", USER_PASSWORD)
+    body = {"current_password": "wrong", "new_password": "password2"}
+    codes = [
+        (await client.put("/api/v1/session/password", json=body)).status_code for _ in range(11)
+    ]
+    assert codes == [400] * 10 + [429]
+
+
+async def test_refused_logins_take_a_minimum_time(
+    client: httpx.AsyncClient, reader: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_session, "MIN_REFUSAL_SECONDS", 0.4)
+    for name in ("reader", "nobody"):
+        started = time.monotonic()
+        assert (await wrong_login(client, name)).status_code == 401
+        assert time.monotonic() - started >= 0.4
+
+
+async def test_user_name_with_nul_is_refused(client: httpx.AsyncClient) -> None:
+    assert (await wrong_login(client, "a\0b")).status_code == 401
+
+
+async def test_login_without_free_slot_is_not_counted(
+    client: httpx.AsyncClient, reader: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(api_session.LoginSlots, "enter", api_session.LoginSlots(0, 0).enter)
+        for _ in range(12):
+            busy = await wrong_login(client, "reader")
+            assert (busy.status_code, busy.headers["retry-after"]) == (503, "5")
+    await login(client, "reader", USER_PASSWORD)
+
+
+async def test_login_slots_limit_waiting_logins() -> None:
+    slots = api_session.LoginSlots(active=1, waiting=1)
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        async with slots.enter():
+            await release.wait()
+
+    holding = [asyncio.create_task(hold()) for _ in range(2)]
+    await asyncio.sleep(0)
+    with pytest.raises(HTTPException) as error:
+        async with slots.enter():
+            pass
+    assert error.value.status_code == 503
+    release.set()
+    await asyncio.gather(*holding)
+    async with slots.enter():
+        pass
+
+
+@pytest.mark.parametrize(
+    ("address", "forwarded", "unknown"),
+    [
+        ("172.18.0.1", "203.0.113.9", True),
+        ("172.18.0.1", None, False),
+        ("203.0.113.9", "203.0.113.9", False),  # replaced by the server: a trusted proxy
+        ("192.168.1.5", "192.168.1.5", False),
+        ("8.8.8.8", "203.0.113.9", False),  # a client on the internet made the header up
+        ("testclient", "203.0.113.9", False),
+        (None, "203.0.113.9", False),
+    ],
+)
+def test_behind_unknown_proxy(address: str | None, forwarded: str | None, unknown: bool) -> None:
+    headers = [] if forwarded is None else [(b"x-forwarded-for", forwarded.encode())]
+    request = Request({"type": "http", "headers": headers})
+    assert api_session.behind_unknown_proxy(request, address) is unknown
+
+
+async def test_login_through_an_unknown_proxy_is_logged(
+    client: httpx.AsyncClient, reader: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    headers = {"X-Forwarded-For": "203.0.113.9"}
+    body = {"username": "reader", "password": USER_PASSWORD}
+    assert (await client.post("/api/v1/session", json=body, headers=headers)).status_code == 200
+    assert "FOLIANTO_TRUSTED_PROXIES" in caplog.text

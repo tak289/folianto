@@ -8,7 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.logs import untrusted
 from folianto.models import AppState, Group, Session, User
-from folianto.security import hash_password, new_session_token, token_hash, verify_password
+from folianto.security import (
+    hash_password_async,
+    new_session_token,
+    token_hash,
+    verify_password_async,
+)
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +60,7 @@ async def create_user(
     user = User(
         username=username,
         display_name=display_name or username,
-        password_hash=hash_password(password),
+        password_hash=await hash_password_async(password),
         is_admin=is_admin,
         is_active=True,
         source=source,
@@ -75,7 +80,7 @@ async def user_by_name(db: AsyncSession, username: str) -> User | None:
 
 async def set_password(db: AsyncSession, user: User, password: str) -> None:
     """Change a user's password and end all of their sessions."""
-    user.password_hash = hash_password(password)
+    user.password_hash = await hash_password_async(password)
     await db.execute(delete(Session).where(Session.user_id == user.id))
     await db.flush()
     log.info("password changed", extra={"user": user.username})
@@ -94,15 +99,12 @@ async def authenticate(db: AsyncSession, username: str, password: str) -> User |
     """Return the active local user with these credentials, or None.
 
     Only local accounts have a usable password in Folianto; LDAP and OAuth users log in
-    elsewhere.
+    elsewhere. Finding no such account takes as long as a wrong password.
     """
     user = await user_by_name(db, username)
-    if (
-        user is None
-        or user.source != "local"
-        or not user.is_active
-        or not verify_password(user.password_hash, password)
-    ):
+    if user is not None and (user.source != "local" or not user.is_active):
+        user = None
+    if not await verify_password_async(user.password_hash if user else None, password):
         log.warning("login failed", extra={"user": untrusted(username)})
         return None
     return user

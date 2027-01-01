@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts, jobs
 from folianto import db as db_module
+from folianto.api.v1 import session as api_session
 from folianto.app import create_app
 from folianto.cli import alembic_config
 from folianto.config import Settings, get_settings
@@ -40,6 +41,7 @@ def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("FOLIANTO_CONFIG_FILE", os.devnull + ".missing")
     monkeypatch.delenv("STATE_DIRECTORY", raising=False)
     monkeypatch.chdir(os.path.dirname(__file__))
+    monkeypatch.setattr(api_session, "MIN_REFUSAL_SECONDS", 0.0)  # do not wait in tests
     _clear_caches()
     yield
     _clear_caches()

@@ -31,6 +31,8 @@ def uvicorn_options(settings: Settings) -> dict[str, Any]:
         "port": settings.port,
         "factory": True,
         "log_config": None,  # logging is configured by folianto.logs
+        "proxy_headers": True,
+        "forwarded_allow_ips": settings.trusted_proxies,
     }
     if settings.tls_self_signed:
         from folianto import tls
