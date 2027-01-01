@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from folianto import tokens
 from folianto.api.v1 import session as api_session
 from folianto.api.v1.deps import SESSION_COOKIE
 from folianto.app import create_app
@@ -255,3 +256,20 @@ async def test_login_through_an_unknown_proxy_is_logged(
     body = {"username": "reader", "password": USER_PASSWORD}
     assert (await client.post("/api/v1/session", json=body, headers=headers)).status_code == 200
     assert "FOLIANTO_TRUSTED_PROXIES" in caplog.text
+
+
+@pytest.mark.parametrize("revoke", [None, True, False])
+async def test_changing_the_password_revokes_tokens(
+    client: httpx.AsyncClient, db: AsyncSession, reader: User, revoke: bool | None
+) -> None:
+    token = await tokens.create_token(db, reader, "agent", ["documents:read"], None)
+    await db.commit()
+    await login(client, "reader", USER_PASSWORD)
+    body: dict[str, object] = {"current_password": USER_PASSWORD, "new_password": "new-password"}
+    if revoke is not None:
+        body["revoke_tokens"] = revoke
+    assert (await client.put("/api/v1/session/password", json=body)).status_code == 204
+    client.cookies.clear()
+    bearer = {"Authorization": f"Bearer {token.secret}"}
+    response = await client.get("/api/v1/session", headers=bearer)
+    assert response.status_code == (200 if revoke is False else 401)

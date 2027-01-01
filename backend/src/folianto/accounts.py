@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.logs import untrusted
-from folianto.models import AppState, Group, Session, User
+from folianto.models import ApiToken, AppState, Group, Session, User
 from folianto.security import (
     hash_password_async,
     new_session_token,
@@ -78,12 +78,31 @@ async def user_by_name(db: AsyncSession, username: str) -> User | None:
     return await db.scalar(select(User).where(User.username == username.strip().lower()))
 
 
-async def set_password(db: AsyncSession, user: User, password: str) -> None:
-    """Change a user's password and end all of their sessions."""
+async def set_password(
+    db: AsyncSession, user: User, password: str, *, revoke_tokens: bool = True
+) -> None:
+    """Change a user's password and end all of their sessions. Their access tokens are revoked
+    as well unless ``revoke_tokens`` is False: whoever knew the password may have made one."""
     user.password_hash = await hash_password_async(password)
-    await db.execute(delete(Session).where(Session.user_id == user.id))
+    await end_access(db, user, revoke_tokens=revoke_tokens)
     await db.flush()
-    log.info("password changed", extra={"user": user.username})
+    log.info("password changed", extra={"user": user.username, "tokens_revoked": revoke_tokens})
+
+
+async def end_access(db: AsyncSession, user: User, *, revoke_tokens: bool) -> None:
+    """End all sessions of ``user`` and, if asked to, revoke their access tokens."""
+    await db.execute(delete(Session).where(Session.user_id == user.id))
+    if revoke_tokens:
+        await db.execute(delete(ApiToken).where(ApiToken.user_id == user.id))
+
+
+async def set_active(db: AsyncSession, user: User, active: bool) -> None:
+    """Enable or disable a user. Disabling ends their sessions and revokes their tokens, so
+    enabling the user again does not bring old access back."""
+    if user.is_active and not active:
+        await end_access(db, user, revoke_tokens=True)
+    user.is_active = active
+    await db.flush()
 
 
 async def set_theme(db: AsyncSession, user: User, theme: str) -> None:

@@ -106,7 +106,8 @@ export interface paths {
 		get?: never;
 		/**
 		 * Change Password
-		 * @description Change the own password. Ends all sessions of the user. Only for local accounts.
+		 * @description Change the own password. Ends all sessions of the user and revokes their access tokens
+		 *     (unless `revoke_tokens` is false). Only for local accounts.
 		 */
 		put: operations['change_password_api_v1_session_password_put'];
 		post?: never;
@@ -766,6 +767,12 @@ export interface components {
 			current_password: string;
 			/** New Password */
 			new_password: string;
+			/**
+			 * Revoke Tokens
+			 * @description With a new password, also revoke all access tokens of the user.
+			 * @default true
+			 */
+			revoke_tokens: boolean;
 		};
 		/**
 		 * Preferences
@@ -977,6 +984,11 @@ export interface components {
 			display_name?: string | null;
 			/** Password */
 			password?: string | null;
+			/**
+			 * Revoke Tokens
+			 * @description With a new password, also revoke all access tokens of the user (default: yes).
+			 */
+			revoke_tokens?: boolean | null;
 			/** Is Admin */
 			is_admin?: boolean | null;
 			/** Is Active */
