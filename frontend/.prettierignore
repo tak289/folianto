@@ -5,3 +5,4 @@ package-lock.json
 openapi.json
 coverage/
 static/pdfjs/
+build-demo/

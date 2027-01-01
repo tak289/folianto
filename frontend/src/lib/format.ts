@@ -1,5 +1,7 @@
 /** Formatting helpers for the user interface. */
 
+import { apiUrl } from '#lib/api/transport.ts';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 export function formatBytes(bytes: number): string {
@@ -29,7 +31,7 @@ export function documentName(doc: { title?: string | null; path: string }): stri
 
 /** URL of the first-page thumbnail of a document (JPEG, 240 pixels wide). */
 export function thumbnailUrl(documentId: number): string {
-	return `/api/v1/documents/${documentId}/thumbnail`;
+	return apiUrl(`/api/v1/documents/${documentId}/thumbnail`);
 }
 
 /** The text of a caught error. */

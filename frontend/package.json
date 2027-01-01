@@ -10,6 +10,7 @@
 	"scripts": {
 		"dev": "node scripts/copy-pdfjs.js && vite dev",
 		"build": "node scripts/copy-pdfjs.js && vite build && node scripts/copy-swagger-ui.js",
+		"build:demo": "vite build --config vite.demo.config.ts",
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"test": "vitest run",
@@ -22,6 +23,7 @@
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@playwright/test": "^1.66.0",
+		"@sqlite.org/sqlite-wasm": "^3.55.0-build1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",

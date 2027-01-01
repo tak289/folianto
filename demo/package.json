@@ -1,0 +1,42 @@
+{
+	"name": "folianto-demo-documents",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"type": "module",
+	"scripts": {
+		"test": "node --test",
+		"render": "node render.js"
+	},
+	"devDependencies": {
+		"@fontsource/andika": "^6.0.3",
+		"@fontsource/bebas-neue": "^6.0.2",
+		"@fontsource/cormorant-garamond": "^6.0.3",
+		"@fontsource/courier-prime": "^6.0.2",
+		"@fontsource/eb-garamond": "^6.0.3",
+		"@fontsource/emilys-candy": "^6.0.0",
+		"@fontsource/fondamento": "^6.0.0",
+		"@fontsource/gfs-didot": "^6.0.2",
+		"@fontsource/ibm-plex-sans": "^6.0.3",
+		"@fontsource/im-fell-english": "^6.0.0",
+		"@fontsource/inter": "^6.0.3",
+		"@fontsource/josefin-sans": "^6.0.2",
+		"@fontsource/libre-baskerville": "^6.0.2",
+		"@fontsource/libre-caslon-text": "^6.0.1",
+		"@fontsource/lora": "^6.0.3",
+		"@fontsource/old-standard-tt": "^6.0.2",
+		"@fontsource/pinyon-script": "^6.0.2",
+		"@fontsource/playfair-display": "^6.0.2",
+		"@fontsource/satisfy": "^6.0.0",
+		"@fontsource/source-sans-3": "^6.0.2",
+		"@fontsource/space-grotesk": "^6.0.2",
+		"@fontsource/special-elite": "^6.0.0",
+		"@fontsource/stix-two-math": "^6.0.0",
+		"@fontsource/stix-two-text": "^6.0.2",
+		"@fontsource/texturina": "^6.0.2",
+		"@fontsource/unifrakturcook": "^6.0.0",
+		"@fontsource/unifrakturmaguntia": "^6.0.0",
+		"@fontsource/zen-old-mincho": "^6.0.1",
+		"playwright": "^1.66.0",
+		"verovio": "^6.5.0"
+	}
+}

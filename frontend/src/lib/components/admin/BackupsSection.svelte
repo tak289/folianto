@@ -9,6 +9,7 @@
 		type BackupOverview,
 		type BackupSchedule
 	} from '#lib/api/client.ts';
+	import { apiUrl } from '#lib/api/transport.ts';
 	import type { Attempt } from '#lib/attempt.ts';
 	import { formatBytes, formatDate } from '#lib/format.ts';
 	import { getLogger } from '#lib/logger.ts';
@@ -125,7 +126,7 @@
 						<td class="actions">
 							<a
 								class="button secondary"
-								href={`/api/v1/backups/${encodeURIComponent(backup.name)}`}
+								href={apiUrl(`/api/v1/backups/${encodeURIComponent(backup.name)}`)}
 								download={backup.name}
 							>
 								Download

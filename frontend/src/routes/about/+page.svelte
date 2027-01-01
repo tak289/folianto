@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { api, call, type SystemInfo } from '#lib/api/client.ts';
+	import { apiUrl } from '#lib/api/transport.ts';
 	import {
 		clearEntries,
 		debugEnabled,
@@ -84,7 +85,7 @@
 			<dd>{info.documents} ({info.documents_pending} waiting to be indexed)</dd>
 		{/if}
 		<dt>API</dt>
-		<dd><a href="/api/docs" rel="external">Interactive API documentation</a></dd>
+		<dd><a href={apiUrl('/api/docs')} rel="external">Interactive API documentation</a></dd>
 	</dl>
 
 	<h2>Debug information</h2>

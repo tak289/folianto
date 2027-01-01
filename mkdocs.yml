@@ -11,6 +11,7 @@ site_dir: site
 
 nav:
   - Overview: index.md
+  - Demo: about-the-demo.md
   - Folders, configuration and backups: operations.md
   - Security of an installation: security.md
   - Logging in with LDAP: ldap.md

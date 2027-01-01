@@ -6,6 +6,8 @@
 **/.ruff_cache
 **/.coverage
 frontend/build
+frontend/build-demo
+demo
 frontend/.svelte-kit
 deploy/.env
 deploy/config

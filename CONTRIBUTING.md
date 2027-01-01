@@ -62,6 +62,11 @@ The documentation site is built from `docs/` with MkDocs Material (`make docs`, 
 `site/`); `docs/api.md` embeds the API reference generated from the OpenAPI schema. Pages listed
 in `mkdocs.yml` under `nav` appear on the site.
 
+The public demo on GitHub Pages is built with `make demo` and tested with `make test-demo`; see
+[docs/about-the-demo.md](docs/about-the-demo.md). Changes of the API that the web interface uses
+have to be made in `frontend/src/demo/demo-api.ts` as well. Use only texts for its documents that
+are free of copyright in Germany and the United States, and list them in `demo/SOURCES.md`.
+
 The end-to-end smoke test (`make e2e`, Playwright) builds the frontend, starts server and
 worker on port 8765 against `E2E_DATABASE_URL` (default
 `postgresql+psycopg://folianto:folianto@localhost:5432/folianto_e2e`), and walks through setup,

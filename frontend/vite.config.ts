@@ -17,8 +17,14 @@ export default defineConfig({
 		include: ['src/**/*.test.ts'],
 		coverage: {
 			provider: 'v8',
-			include: ['src/lib/**/*.ts'],
-			exclude: ['src/lib/**/*.test.ts', 'src/lib/**/*.d.ts', 'src/lib/**/*.svelte.ts'],
+			include: ['src/lib/**/*.ts', 'src/demo/**/*.ts'],
+			exclude: [
+				'src/**/*.test.ts',
+				'src/**/*.d.ts',
+				'src/**/*.svelte.ts',
+				// Runs only in a browser; tested by e2e-demo/.
+				'src/demo/transport.ts'
+			],
 			reporter: ['text', 'html', 'lcov', 'json-summary'],
 			reportsDirectory: 'coverage'
 		}

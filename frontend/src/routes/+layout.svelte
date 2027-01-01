@@ -10,14 +10,14 @@
 	let { children } = $props();
 
 	const log = getLogger('app');
-	const PUBLIC = ['/login/', '/about/'];
+	const PUBLIC = ['/login', '/about'];
+	// The page without the folder the interface may be served from.
+	const route = $derived(page.route.id ?? '');
 	let failure = $state('');
 
 	// Pages are shown only where the visitor may be; otherwise the redirect below runs first.
 	const allowed = $derived(
-		session.setupRequired
-			? page.url.pathname === '/setup/'
-			: session.user !== null || PUBLIC.includes(page.url.pathname)
+		session.setupRequired ? route === '/setup' : session.user !== null || PUBLIC.includes(route)
 	);
 
 	initLogging(new URL(location.href), localStorage);
@@ -32,11 +32,10 @@
 	// Send visitors to the setup wizard or the login page when needed.
 	$effect(() => {
 		if (!session.loaded) return;
-		const path = page.url.pathname;
-		if (session.setupRequired && path !== '/setup/') {
+		if (session.setupRequired && route !== '/setup') {
 			void goto(resolve('/setup'), { replace: true });
-		} else if (!session.setupRequired && !session.user && !PUBLIC.includes(path)) {
-			const next = path + page.url.search;
+		} else if (!session.setupRequired && !session.user && !PUBLIC.includes(route)) {
+			const next = page.url.pathname + page.url.search;
 			void goto(`${resolve('/login')}?next=${encodeURIComponent(next)}`, {
 				replace: true
 			});
@@ -55,10 +54,7 @@
 		<a class="brand" href={resolve('/')}>Folianto</a>
 		{#if session.user}
 			<nav>
-				<a
-					href={resolve('/')}
-					aria-current={page.url.pathname === '/' ? 'page' : undefined}
-				>
+				<a href={resolve('/')} aria-current={route === '/' ? 'page' : undefined}>
 					Search
 				</a>
 				<a href={resolve('/documents')}>Documents</a>

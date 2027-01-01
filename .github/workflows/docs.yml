@@ -3,7 +3,9 @@ name: Docs
 # Builds the documentation site (MkDocs Material, with the API reference from the OpenAPI
 # schema) on every pull request and on main. From main it is published to GitHub Pages, which
 # GitHub offers for public repositories (or with GitHub Pro); while the repository is private,
-# the deployment is skipped.
+# the deployment is skipped. The site includes the demo in demo/: Folianto's interface with an
+# API that runs in the browser, and documents made from public domain texts. Nothing of it is part
+# of the releases.
 on:
   push:
     branches: [main]
@@ -23,7 +25,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            demo/package-lock.json
+            frontend/package-lock.json
       - run: make docs
+      - name: Install Tesseract for the scanned document of the demo
+        run: sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu
+      - run: npm ci
+        working-directory: frontend
+      # Both use the same version of Playwright, and so the same browser.
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: make lint-demo
+      - run: make demo
+      - run: make test-demo
+      - run: cp -r frontend/build-demo/folianto/demo site/demo
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:
           path: site
