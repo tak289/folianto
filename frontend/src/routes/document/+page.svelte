@@ -141,7 +141,7 @@
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		height: calc(100vh - 3rem);
+		min-height: 0;
 	}
 	.bar {
 		display: flex;
@@ -185,5 +185,34 @@
 	}
 	.info dd {
 		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 40rem) {
+		.bar {
+			flex-wrap: wrap;
+			gap: 0.4rem;
+			padding: 0.4rem 0.6rem;
+		}
+		/* The title is between the two links on the first line, the controls are on the second. */
+		.title {
+			flex: 1 0 calc(100% - 9.5rem);
+			width: 0;
+		}
+		.bar button {
+			order: 1;
+			padding: 0.4rem 0.7rem;
+		}
+		.pager {
+			order: 1;
+			flex: 1;
+			white-space: nowrap;
+		}
+		.pager button {
+			order: 0;
+		}
+		.pager input {
+			width: 2.5rem;
+			padding: 0.4rem 0.2rem;
+		}
 	}
 </style>

@@ -141,10 +141,10 @@
 							<div class="muted small">{doc.path}</div>
 						</div>
 					</td>
-					<td>{doc.library_name}</td>
-					<td>{doc.page_count ?? '–'}</td>
-					<td>{formatBytes(doc.size)}</td>
-					<td>
+					<td data-label="Library">{doc.library_name}</td>
+					<td data-label="Pages">{doc.page_count ?? '–'}</td>
+					<td data-label="Size">{formatBytes(doc.size)}</td>
+					<td data-label="Status">
 						{doc.status}{#if doc.needs_ocr}, needs OCR{/if}
 						{#if doc.error}<div class="error small">{doc.error}</div>{/if}
 					</td>
@@ -172,6 +172,9 @@
 	.filters input {
 		flex: 1;
 		min-width: 12rem;
+	}
+	.filters select {
+		max-width: 100%;
 	}
 	.small {
 		font-size: 0.8rem;

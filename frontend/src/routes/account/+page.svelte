@@ -164,10 +164,12 @@
 			{#each tokens as token (token.id)}
 				<tr>
 					<td>{token.name}</td>
-					<td><code>{token.prefix}…</code></td>
-					<td>{formatDate(token.created_at)}</td>
-					<td>{token.expires_at ? formatDate(token.expires_at) : 'never'}</td>
-					<td>{formatDate(token.last_used_at)}</td>
+					<td data-label="Token"><code>{token.prefix}…</code></td>
+					<td data-label="Created">{formatDate(token.created_at)}</td>
+					<td data-label="Expires">
+						{token.expires_at ? formatDate(token.expires_at) : 'never'}
+					</td>
+					<td data-label="Last used">{formatDate(token.last_used_at)}</td>
 					<td><button class="danger" onclick={() => revoke(token)}>Revoke</button></td>
 				</tr>
 			{:else}
@@ -271,8 +273,10 @@
 		display: flex;
 		gap: 0.5rem;
 		margin: 0.8rem 0 2rem;
+		flex-wrap: wrap;
 	}
 	.row input {
-		flex: 1;
+		flex: 1 1 10rem;
+		min-width: 0;
 	}
 </style>

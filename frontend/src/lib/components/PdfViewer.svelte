@@ -39,11 +39,25 @@
 	let linkService: PDFLinkService | null = null;
 	let eventBus: EventBus | null = null;
 
+	// Fit the page to the new width, for example after turning a phone, unless the visitor zoomed.
+	const resizes = new ResizeObserver(() => {
+		if (viewer?.pagesCount && viewer.currentScaleValue === 'page-width') {
+			viewer.currentScaleValue = 'page-width';
+		}
+	});
+
 	onMount(async () => {
 		eventBus = new EventBus();
 		linkService = new PDFLinkService({ eventBus });
 		const findController = new PDFFindController({ eventBus, linkService });
-		viewer = new PDFViewer({ container, eventBus, linkService, findController });
+		viewer = new PDFViewer({
+			container,
+			eventBus,
+			linkService,
+			findController,
+			// Phones have no room to spare beside the page.
+			removePageBorders: matchMedia('(max-width: 40rem)').matches
+		});
 		linkService.setViewer(viewer);
 
 		eventBus.on('pagesinit', () => {
@@ -66,6 +80,8 @@
 		eventBus.on('pagechanging', (event: { pageNumber: number }) => {
 			onpagechange?.(event.pageNumber, viewer?.pagesCount ?? 0);
 		});
+
+		resizes.observe(container);
 
 		try {
 			const started = performance.now();
@@ -99,6 +115,7 @@
 	});
 
 	onDestroy(() => {
+		resizes.disconnect();
 		viewer?.cleanup();
 		void task?.destroy();
 	});

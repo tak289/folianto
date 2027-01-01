@@ -110,11 +110,13 @@
 		margin-right: 0.8rem;
 	}
 	.admin :global(section fieldset) {
+		min-width: 0;
 		border: 1px solid var(--border);
 		border-radius: 4px;
 	}
 	.admin :global(section .row) {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
 </style>

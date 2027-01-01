@@ -121,8 +121,8 @@
 							<code>{backup.name}</code>
 							<div class="muted small">{backup.kind}</div>
 						</td>
-						<td>{formatDate(backup.created)}</td>
-						<td>{formatBytes(backup.size)}</td>
+						<td data-label="Made">{formatDate(backup.created)}</td>
+						<td data-label="Size">{formatBytes(backup.size)}</td>
 						<td class="actions">
 							<a
 								class="button secondary"

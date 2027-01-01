@@ -140,7 +140,7 @@
 						{/if}
 						<div class="muted small">{user.display_name}</div>
 					</td>
-					<td>
+					<td data-label="Groups">
 						{#each groups as group (group.id)}
 							<label class="inline small">
 								<input
@@ -153,7 +153,7 @@
 							</label>
 						{/each}
 					</td>
-					<td>
+					<td data-label="Administrator">
 						<input
 							type="checkbox"
 							checked={user.is_admin}
@@ -162,7 +162,7 @@
 							aria-label="Administrator"
 						/>
 					</td>
-					<td>
+					<td data-label="Active">
 						<input
 							type="checkbox"
 							checked={user.is_active}
@@ -172,7 +172,7 @@
 						/>
 					</td>
 					{#if oauthEnabled}
-						<td>
+						<td data-label="OAuth login">
 							{#if user.source === 'local' || user.is_admin || user.oauth_identity}
 								<input
 									type="checkbox"

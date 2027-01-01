@@ -246,4 +246,30 @@
 		color: var(--accent);
 		font-variant-numeric: tabular-nums;
 	}
+	@media (max-width: 40rem) {
+		.search {
+			flex-wrap: wrap;
+		}
+		.search input {
+			flex: 1 0 100%;
+			box-sizing: border-box;
+		}
+		.search select {
+			flex: 1;
+			min-width: 0;
+		}
+		.results > li {
+			gap: 0.6rem;
+		}
+		.path {
+			overflow-wrap: anywhere;
+		}
+		.hit {
+			display: block;
+			padding: 0.3rem 0;
+		}
+		.page {
+			margin-right: 0.3rem;
+		}
+	}
 </style>
