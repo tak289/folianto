@@ -13,6 +13,7 @@ from folianto.scanner import (
     FolderUnavailableError,
     Listing,
     ScanResult,
+    _describe,
     list_documents,
     scan_folder,
 )
@@ -130,6 +131,36 @@ async def test_unreadable_parts_keep_their_documents(
     assert (await scan_folder(db, scanned)).removed == 1
     assert await paths(db) == ["sub/b.pdf"]
     assert scanned.scan_problem == "cannot read: sub"
+
+
+async def test_files_that_cannot_be_stored_do_not_stop_the_scan(
+    db: AsyncSession, scanned: LibraryFolder
+) -> None:
+    root = os.fsencode(scanned.path)
+    for name in (b"Ger\xe4t.pdf", b"new.pdf"):
+        shutil.copy(os.path.join(root, b"a.pdf"), os.path.join(root, name))
+    result = await scan_folder(db, scanned)
+    assert (result.added, result.removed) == (1, 0)
+    assert await paths(db) == ["a.pdf", "new.pdf", "sub/b.pdf"]
+    assert scanned.scan_problem == (
+        "not indexed because the file name is not valid UTF-8 or the date is invalid: Ger\\xe4t.pdf"
+    )
+
+
+def test_list_documents_skips_invalid_dates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_pdf(tmp_path / "a.pdf", ["x"])
+    far_future = os.stat_result((0o100644, 0, 0, 1, 0, 0, 5, 0, 2**60, 0))
+    monkeypatch.setattr(Path, "stat", lambda self, **kwargs: far_future)
+    assert list_documents(str(tmp_path)) == Listing(unsupported=["a.pdf"])
+
+
+def test_describe_names_a_few_examples() -> None:
+    listing = Listing(unreadable=[str(n) for n in range(7)], unsupported=["x"])
+    description = _describe(listing)
+    assert description is not None
+    assert description.startswith("cannot read: 0, 1, 2, 3, 4 and 2 more; not indexed because")
 
 
 async def test_scan_folder_tracks_changes(db: AsyncSession, tmp_path: Path) -> None:
