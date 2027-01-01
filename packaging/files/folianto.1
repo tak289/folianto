@@ -202,7 +202,7 @@ The PostgreSQL client programs for backups; they must not be older than the serv
 .IR pg_dump " and " pg_restore .
 .TP
 .B FOLIANTO_SCAN_INTERVAL_MINUTES
-How often the worker rescans all libraries (at most hourly). Default:
+How often the worker rescans all libraries, in minutes; values above 60 mean hourly. Default:
 .IR 60 .
 .TP
 .B FOLIANTO_OCR_ENABLED
