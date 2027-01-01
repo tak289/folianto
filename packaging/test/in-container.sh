@@ -73,13 +73,13 @@ echo "--- Running the application"
 as_folianto "$PY" -I -c '
 import pymupdf
 from pathlib import Path
-from folianto.pdf import page_count
+from folianto.pdf import extract
 Path("/tmp/library").mkdir()
 with pymupdf.open() as doc:
     for _ in range(3):
         doc.new_page().insert_text((72, 72), "Folianto package test")
     doc.save("/tmp/library/sample.pdf")
-assert page_count(Path("/tmp/library/sample.pdf")) == 3
+assert extract(Path("/tmp/library/sample.pdf")).page_count == 3
 ' || fail "PDF processing"
 ok "PDF processing"
 
