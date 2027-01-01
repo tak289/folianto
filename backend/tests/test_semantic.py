@@ -308,6 +308,67 @@ async def test_prepare_semantic_search(
     assert await semantic.ready(db)
 
 
+@pytest.fixture
+def prefer_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the index for the small test library, as for a large collection."""
+    monkeypatch.setattr(semantic, "EXACT_PAGES", 0)
+
+
+@pytest.mark.usefixtures("prefer_index")
+async def test_similar_pages_uses_the_index(
+    vector_db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = vector_db
+    embedder = FakeEmbedder()
+    library_id = await embedded_library(db, tmp_path, embedder)
+    [vector] = await embedder.embed(["espresso"])
+    exact = await db.execute(
+        text(semantic.EXACT_SQL),
+        {
+            "query": semantic.vector_literal(vector),
+            "library_ids": [library_id],
+            "document_id": None,
+            "language": None,
+            "limit": 2,
+            "snippet_chars": 10,
+        },
+    )
+    expected = [(row.document_id, row.number) for row in exact]
+    await db.execute(text("SET LOCAL enable_seqscan = off"))
+    monkeypatch.setattr(semantic, "EXACT_SQL", "SELECT 1 / 0")  # must not be needed
+    pages = await semantic.similar_pages(db, vector, [library_id], limit=2)
+    assert [(page.document_id, page.page) for page in pages] == expected
+    distance = "embedding <=> CAST(:query AS vector(4))"
+    plan = await db.scalars(
+        text("EXPLAIN " + semantic.NEAREST_SQL.format(distance=distance, filter=semantic._FILTER)),
+        {
+            "query": semantic.vector_literal(vector),
+            "library_ids": [library_id],
+            "document_id": None,
+            "language": None,
+            "limit": 2,
+            "candidates": 200,
+            "snippet_chars": 10,
+        },
+    )
+    assert "Index Scan using ix_page_embeddings_embedding" in "\n".join(plan)
+
+
+@pytest.mark.usefixtures("prefer_index")
+async def test_similar_pages_compares_all_if_the_index_finds_too_few(
+    vector_db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The nearest pages can all be in libraries that the user may not read."""
+    db = vector_db
+    embedder = FakeEmbedder()
+    library_id = await embedded_library(db, tmp_path, embedder)
+    monkeypatch.setattr(semantic, "MIN_CANDIDATES", 1)
+    monkeypatch.setattr(semantic, "MAX_CANDIDATES", 1)
+    [vector] = await embedder.embed(["espresso"])
+    [washer] = await semantic.similar_pages(db, vector, [library_id], limit=1, language="de")
+    assert washer.similarity < 0.9
+
+
 @pytest.mark.parametrize(
     ("dimensions", "expression"),
     [
@@ -332,7 +393,11 @@ async def test_large_models_work(
     library_id = await embedded_library(vector_db, tmp_path, embedder)
     [vector] = await embedder.embed(["espresso"])
     [page] = await semantic.similar_pages(vector_db, vector, [library_id], limit=1)
-    assert page.similarity > 0.9
+    monkeypatch.setattr(semantic, "EXACT_PAGES", 0)
+    # The index stores half precision numbers, so only the page is compared.
+    [nearest] = await semantic.similar_pages(vector_db, vector, [library_id], limit=1)
+    assert (nearest.document_id, nearest.page) == (page.document_id, page.page)
+    assert page.snippet.startswith("Operating instructions")
 
 
 async def test_database_errors_do_not_stop_the_start(
