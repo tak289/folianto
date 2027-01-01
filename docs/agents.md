@@ -89,7 +89,7 @@ to Folianto users.
 |---|---|
 | `FOLIANTO_PUBLIC_URL` | public base URL, e.g. `https://folianto.example.org` |
 | `FOLIANTO_OAUTH_ISSUER` | issuer URL of the identity provider (switches OAuth on) |
-| `FOLIANTO_OAUTH_AUDIENCE` | expected `aud` claim (recommended) |
+| `FOLIANTO_OAUTH_AUDIENCE` | expected `aud` claim; required, because providers also issue tokens for other applications |
 | `FOLIANTO_OAUTH_REQUIRED_SCOPES` | default `["documents:read"]`; `[]` for none |
 | `FOLIANTO_OAUTH_USERNAME_CLAIM` | default `preferred_username`; e.g. `email` |
 | `FOLIANTO_OAUTH_AUTO_PROVISION` | `true` creates unknown users (without groups); default `false` |
@@ -112,6 +112,10 @@ when a person has a new account at the provider.
 
 If the MCP client cannot register itself at the identity provider (dynamic client
 registration), create an OAuth client there and enter its client ID in the MCP client.
+
+Folianto loads the provider's keys when it needs them and keeps them. While the provider cannot
+be reached, tokens signed with known keys are accepted for up to a day; otherwise the answer is
+`503 Service Unavailable`.
 
 ### Authentik
 

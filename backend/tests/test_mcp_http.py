@@ -15,6 +15,7 @@ from folianto.app import create_app
 from folianto.config import Settings, get_settings
 from folianto.mcp_server import RateLimiter
 from folianto.models import User
+from folianto.oauth import OAuthValidator
 from tests.helpers import Issuer, indexed_library
 
 PROTOCOL = "2026-07-28"
@@ -237,3 +238,26 @@ def test_summarize() -> None:
 
 def test_plain_snippet() -> None:
     assert mcp_server.plain_snippet("a \x02b\x03 c") == "a **b** c"
+
+
+async def test_identity_provider_outage(reader: User) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    issuer = Issuer()
+    settings = oauth_settings()
+    app = create_app(settings)
+    down = OAuthValidator(settings, httpx.AsyncClient(transport=httpx.MockTransport(refuse)))
+    app.state.oauth = app.state.mcp.validator = down
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as http:
+        mcp = await http.post(
+            "/mcp", json=rpc("tools/list"), headers=headers(issuer.token(), "tools/list")
+        )
+        bearer = {"Authorization": f"Bearer {issuer.token()}"}
+        rest = await http.get("/api/v1/libraries", headers=bearer)
+    for response in (mcp, rest):
+        assert response.status_code == 503
+        assert response.json() == {"detail": "the identity provider is not available"}
+        assert response.headers["retry-after"] == "30"

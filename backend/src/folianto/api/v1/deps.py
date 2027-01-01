@@ -5,6 +5,7 @@ Requests authenticate with the session cookie of the web interface or with an
 Bearer tokens are read-only: they may only make GET requests and never reach administration.
 """
 
+import logging
 from typing import Annotated
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
@@ -15,7 +16,10 @@ from folianto.auth import AuthError, Principal, bearer_principal, bearer_token
 from folianto.config import get_settings
 from folianto.db import get_session
 from folianto.models import User
+from folianto.oauth import OAuthUnavailableError
 from folianto.tokens import SCOPE_DOCUMENTS_READ
+
+log = logging.getLogger(__name__)
 
 SESSION_COOKIE = "folianto_session"
 READ_METHODS = {"GET", "HEAD"}
@@ -44,6 +48,13 @@ async def current_principal(
             principal = await bearer_principal(
                 db, token, get_settings(), getattr(request.app.state, "oauth", None)
             )
+        except OAuthUnavailableError as error:
+            log.warning("cannot check a token", extra={"error": str(error)})
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "the identity provider is not available",
+                headers={"Retry-After": "30"},
+            ) from error
         except AuthError as error:
             raise HTTPException(
                 status.HTTP_401_UNAUTHORIZED, str(error), headers=bearer_challenge(error.error)
