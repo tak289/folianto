@@ -168,16 +168,24 @@
 		if (ok) editLibrary(null);
 	}
 
-	function scan(library: Library): void {
+	function scan(library: Library, allowEmpty = false): void {
 		void attempt(
 			() =>
 				call(
 					api.POST('/api/v1/libraries/{library_id}/scan', {
-						params: { path: { library_id: library.id } }
+						params: {
+							path: { library_id: library.id },
+							query: { allow_empty: allowEmpty }
+						}
 					})
 				),
 			`Scan of “${library.name}” queued.`
 		);
+	}
+
+	function confirmEmpty(library: Library): void {
+		if (!confirm('Remove the documents of the empty folder from the index?')) return;
+		scan(library, true);
 	}
 
 	function deleteLibrary(library: Library): void {
@@ -339,6 +347,19 @@
 									<div class="muted small">
 										last scan: {formatDate(folder.last_scan_at)}
 									</div>
+									{#if folder.scan_problem}
+										<div class="problem small">
+											{folder.scan_problem}
+											{#if folder.scan_needs_confirmation}
+												<button
+													class="danger"
+													onclick={() => confirmEmpty(library)}
+												>
+													It is empty on purpose
+												</button>
+											{/if}
+										</div>
+									{/if}
 								{/each}
 							</td>
 							<td>{library.groups?.map((g) => g.name).join(', ') || '–'}</td>
@@ -691,6 +712,9 @@
 	}
 	.small {
 		font-size: 0.8rem;
+	}
+	.problem {
+		color: var(--danger);
 	}
 	.actions {
 		display: flex;

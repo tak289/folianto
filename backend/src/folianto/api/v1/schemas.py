@@ -123,6 +123,13 @@ class FolderOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     path: str
     last_scan_at: datetime | None
+    scan_problem: str | None = Field(
+        description="Why the last scan was not possible or not complete."
+    )
+    scan_needs_confirmation: bool = Field(
+        description="The folder is suddenly empty. Its documents are kept until a scan with "
+        "`allow_empty` confirms that it was emptied on purpose."
+    )
 
 
 class LibraryOut(BaseModel):

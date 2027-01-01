@@ -676,6 +676,16 @@ export interface components {
 			path: string;
 			/** Last Scan At */
 			last_scan_at: string | null;
+			/**
+			 * Scan Problem
+			 * @description Why the last scan was not possible or not complete.
+			 */
+			scan_problem: string | null;
+			/**
+			 * Scan Needs Confirmation
+			 * @description The folder is suddenly empty. Its documents are kept until a scan with `allow_empty` confirms that it was emptied on purpose.
+			 */
+			scan_needs_confirmation: boolean;
 		};
 		/** GroupIn */
 		GroupIn: {
@@ -2068,7 +2078,10 @@ export interface operations {
 	};
 	scan_library_api_v1_libraries__library_id__scan_post: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Remove the documents of folders that are now empty. */
+				allow_empty?: boolean;
+			};
 			header?: {
 				authorization?: string | null;
 			};

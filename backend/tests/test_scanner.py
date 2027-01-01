@@ -1,4 +1,5 @@
 import os
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -7,40 +8,128 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import libraries
-from folianto.models import Document, DocumentStatus
-from folianto.scanner import scan_folder, walk_documents
+from folianto.models import Document, DocumentStatus, LibraryFolder
+from folianto.scanner import (
+    FolderUnavailableError,
+    Listing,
+    ScanResult,
+    list_documents,
+    scan_folder,
+)
 from tests.helpers import make_pdf
 
 
-def test_walk_documents_finds_only_visible_pdfs(tmp_path: Path) -> None:
+def test_list_documents_finds_only_visible_pdfs(tmp_path: Path) -> None:
     make_pdf(tmp_path / "b.PDF", ["x"])
     make_pdf(tmp_path / "sub" / "a.pdf", ["x"])
     make_pdf(tmp_path / ".hidden" / "c.pdf", ["x"])
     make_pdf(tmp_path / ".d.pdf", ["x"])
     (tmp_path / "notes.txt").write_text("x")
     (tmp_path / "link.pdf").symlink_to(tmp_path / "b.PDF")
-    found = list(walk_documents(str(tmp_path)))
+    found = list_documents(str(tmp_path)).files
     assert [f.relative_path for f in found] == ["b.PDF", "sub/a.pdf"]
     assert found[0].size == (tmp_path / "b.PDF").stat().st_size
     assert found[0].mtime.tzinfo is UTC
 
 
-def test_walk_documents_logs_unreadable(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    list(walk_documents(str(tmp_path / "missing")))
-    assert "cannot read folder" in caplog.text
+def test_list_documents_needs_the_folder(tmp_path: Path) -> None:
+    with pytest.raises(FolderUnavailableError, match="cannot read the folder: No such file"):
+        list_documents(str(tmp_path / "missing"))
 
 
-def test_walk_documents_skips_files_that_vanish(
+def deny(monkeypatch: pytest.MonkeyPatch, *paths: Path) -> None:
+    """Make folders and files unreadable, also for root."""
+    original_scandir, original_stat = os.scandir, Path.stat
+
+    def scandir(path: str) -> object:
+        if Path(path) in paths:
+            raise PermissionError(13, "Permission denied", path)
+        return original_scandir(path)
+
+    def stat(self: Path, **kwargs: bool) -> os.stat_result:
+        if self in paths:
+            raise PermissionError(13, "Permission denied", str(self))
+        return original_stat(self, **kwargs)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    monkeypatch.setattr(Path, "stat", stat)
+
+
+def test_list_documents_reports_what_it_cannot_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    make_pdf(tmp_path / "a.pdf", ["x"])
+    make_pdf(tmp_path / "b.pdf", ["x"])
+    make_pdf(tmp_path / "sub" / "c.pdf", ["x"])
+    deny(monkeypatch, tmp_path / "a.pdf", tmp_path / "sub")
+    listing = list_documents(str(tmp_path))
+    assert [f.relative_path for f in listing.files] == ["b.pdf"]
+    assert listing.unreadable == ["a.pdf", "sub"]
+    assert "cannot read" in caplog.text
+
+
+def test_list_documents_skips_files_that_vanish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     make_pdf(tmp_path / "a.pdf", ["x"])
 
     def broken_stat(self: Path, **kwargs: object) -> os.stat_result:
-        raise OSError("gone")
+        raise FileNotFoundError(2, "gone")
 
     monkeypatch.setattr(Path, "stat", broken_stat)
-    assert list(walk_documents(str(tmp_path))) == []
-    assert "cannot read file" in caplog.text
+    assert list_documents(str(tmp_path)) == Listing()
+
+
+@pytest.fixture
+async def scanned(db: AsyncSession, tmp_path: Path) -> LibraryFolder:
+    """A folder with the documents a.pdf and sub/b.pdf that has been scanned."""
+    root = tmp_path / "library"
+    make_pdf(root / "a.pdf", ["x"])
+    make_pdf(root / "sub" / "b.pdf", ["x"])
+    library = await libraries.save_library(
+        db, None, name="L", description="", folders=[str(root)], group_ids=[]
+    )
+    assert (await scan_folder(db, library.folders[0])).added == 2
+    return library.folders[0]
+
+
+async def paths(db: AsyncSession) -> list[str]:
+    return sorted(await db.scalars(select(Document.relative_path)))
+
+
+async def test_missing_folder_keeps_its_documents(db: AsyncSession, scanned: LibraryFolder) -> None:
+    last_scan = scanned.last_scan_at
+    shutil.move(scanned.path, f"{scanned.path}-elsewhere")
+    assert await scan_folder(db, scanned, allow_empty=True) == ScanResult()
+    assert await paths(db) == ["a.pdf", "sub/b.pdf"]
+    assert scanned.scan_problem == "cannot read the folder: No such file or directory"
+    assert scanned.scan_needs_confirmation is False
+    assert scanned.last_scan_at == last_scan
+
+
+async def test_empty_folder_needs_confirmation(db: AsyncSession, scanned: LibraryFolder) -> None:
+    shutil.rmtree(scanned.path)
+    os.mkdir(scanned.path)
+    assert await scan_folder(db, scanned) == ScanResult()
+    assert await paths(db) == ["a.pdf", "sub/b.pdf"]
+    assert scanned.scan_problem == "the folder is empty, but had 2 documents; is it mounted?"
+    assert scanned.scan_needs_confirmation is True
+
+    assert (await scan_folder(db, scanned, allow_empty=True)).removed == 2
+    assert await paths(db) == []
+    await scan_folder(db, scanned)  # still empty: nothing to lose any more
+    assert scanned.scan_problem is None
+
+
+async def test_unreadable_parts_keep_their_documents(
+    db: AsyncSession, scanned: LibraryFolder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = Path(scanned.path)
+    (root / "a.pdf").unlink()
+    deny(monkeypatch, root / "sub")
+    assert (await scan_folder(db, scanned)).removed == 1
+    assert await paths(db) == ["sub/b.pdf"]
+    assert scanned.scan_problem == "cannot read: sub"
 
 
 async def test_scan_folder_tracks_changes(db: AsyncSession, tmp_path: Path) -> None:

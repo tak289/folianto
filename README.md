@@ -71,7 +71,9 @@ how to move a 0.9.0 installation from the named volume.
    follows the light or dark setting of the browser or system.
 
 The worker rescans all libraries every hour (`FOLIANTO_SCAN_INTERVAL_MINUTES`); **Scan** on the
-administration page starts a scan at once.
+administration page starts a scan at once. If a folder cannot be read or is suddenly empty (a
+network share that is not mounted), its documents stay in the index and the page shows the
+problem; a folder emptied on purpose has to be confirmed there.
 
 ## Installation from packages
 

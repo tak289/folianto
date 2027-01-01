@@ -40,6 +40,8 @@ users ─┬─ user_groups ── groups ── library_groups ─┬─ librar
   by its path relative to it. Its status is `pending`, `indexed` or `failed`.
 - The scanner compares the files on disk with the documents by size and modification time:
   new and changed files are queued for indexing, vanished ones are deleted with their pages.
+  Documents are kept if their folder cannot be read or is suddenly empty, as it is when a
+  network share is not mounted.
 - Users read the libraries of their groups; administrators read all. Everything a user can
   search or open is filtered through this rule, and document files are only served from inside
   their library folder (symbolic links leading outside are refused).
