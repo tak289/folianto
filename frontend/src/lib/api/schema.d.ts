@@ -2081,6 +2081,8 @@ export interface operations {
 			query?: {
 				/** @description Remove the documents of folders that are now empty. */
 				allow_empty?: boolean;
+				/** @description Try documents again whose content could not be indexed. */
+				retry_failed?: boolean;
 			};
 			header?: {
 				authorization?: string | null;

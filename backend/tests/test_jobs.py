@@ -37,9 +37,11 @@ async def test_confirmed_scan_is_queued_next_to_a_normal_one(
         assert await jobs.defer_scan(7) is True
         assert await jobs.defer_scan(7, allow_empty=True) is True
         assert await jobs.defer_scan(7, allow_empty=True) is False
+        assert await jobs.defer_scan(7, allow_empty=True, retry_failed=True) is True
     assert [job["args"] for job in queue.jobs.values()] == [
         {"library_id": 7},
         {"library_id": 7, "allow_empty": True},
+        {"library_id": 7, "allow_empty": True, "retry_failed": True},
     ]
 
 

@@ -36,6 +36,7 @@ def test_empty_list_of_pages_does_not_need_ocr() -> None:
 
 def test_clean_text_removes_control_characters() -> None:
     assert clean_text("a\x00b\x02c\x03d\te\nf") == "abcd\te\nf"
+    assert clean_text("half a \ud83d character") == "half a ? character"
 
 
 def test_sha256(tmp_path: Path) -> None:
