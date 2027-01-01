@@ -92,6 +92,8 @@ async def password_login(
     LDAP directory, if one is configured. Raises :class:`ldap.LdapUnavailableError` when the
     directory is needed but cannot be asked.
     """
+    if "\0" in username:
+        return None  # no account can have such a name, and PostgreSQL refuses to look for it
     user = await accounts.user_by_name(db, username)
     if directory is None or (user is not None and user.source == "local"):
         return await accounts.authenticate(db, username, password)

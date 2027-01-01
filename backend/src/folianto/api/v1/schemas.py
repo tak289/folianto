@@ -39,7 +39,7 @@ class LoginRequest(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=1024)
     new_password: str = Password
 
 

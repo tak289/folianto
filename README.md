@@ -129,6 +129,8 @@ Settings are environment variables, or lines in `.env` in the working directory 
 | `FOLIANTO_EMBEDDING_URL` | – | OpenAI-compatible embeddings endpoint; turns on semantic search |
 | `FOLIANTO_EMBEDDING_MODEL`, `FOLIANTO_EMBEDDING_API_KEY` | `bge-m3`, – | embedding model and optional key |
 | `FOLIANTO_LOG_LEVEL`, `FOLIANTO_LOG_FORMAT` | `INFO`, `text` | logging; `json` for log collectors |
+| `FOLIANTO_LOGIN_MAX_FAILURES`, `FOLIANTO_LOGIN_MAX_FAILURES_PER_ADDRESS` | `10`, `100` | failed logins allowed in 15 minutes, see [docs/security.md](docs/security.md) |
+| `FOLIANTO_TRUSTED_PROXIES` | `["127.0.0.1", "::1"]` | reverse proxies whose `X-Forwarded-*` headers are believed |
 | `FOLIANTO_PUBLIC_URL` | – | public base URL (used in OAuth metadata) |
 | `FOLIANTO_OAUTH_*` | – | external identity provider for agents, see [docs/agents.md](docs/agents.md) |
 | `FOLIANTO_LDAP_*` | – | login with LDAP accounts and groups, see [docs/ldap.md](docs/ldap.md) |

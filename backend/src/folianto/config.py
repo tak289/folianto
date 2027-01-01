@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     session_days: int = 14
+    # Failed logins allowed within 15 minutes, per user name and address and per address in
+    # total; 0 switches a limit off.
+    login_max_failures: int = 10
+    login_max_failures_per_address: int = 100
+    # Reverse proxies (addresses or networks, or "*") whose X-Forwarded-For and
+    # X-Forwarded-Proto headers are believed.
+    trusted_proxies: list[str] = ["127.0.0.1", "::1"]
     # OCR of scans without a text layer (needs Tesseract and its language data).
     ocr_enabled: bool = True
     ocr_languages: str = "deu+eng"  # Tesseract language codes, joined with "+"

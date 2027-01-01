@@ -11,7 +11,14 @@ from folianto.config import Settings
 
 def test_uvicorn_options_plain_http() -> None:
     options = cli.uvicorn_options(Settings(host="0.0.0.0", port=8080))  # noqa: S104
-    assert options == {"host": "0.0.0.0", "port": 8080, "factory": True, "log_config": None}  # noqa: S104
+    assert options == {
+        "host": "0.0.0.0",  # noqa: S104
+        "port": 8080,
+        "factory": True,
+        "log_config": None,
+        "proxy_headers": True,
+        "forwarded_allow_ips": ["127.0.0.1", "::1"],
+    }
 
 
 def test_uvicorn_options_with_tls() -> None:
@@ -50,7 +57,13 @@ def test_serve_starts_uvicorn(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("uvicorn.run", run)
     cli.serve(Settings())
     run.assert_called_once_with(
-        "folianto.app:create_app", host="127.0.0.1", port=8000, factory=True, log_config=None
+        "folianto.app:create_app",
+        host="127.0.0.1",
+        port=8000,
+        factory=True,
+        log_config=None,
+        proxy_headers=True,
+        forwarded_allow_ips=["127.0.0.1", "::1"],
     )
 
 

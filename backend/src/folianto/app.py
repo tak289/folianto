@@ -14,8 +14,10 @@ from starlette.routing import Route
 from folianto import __version__, accounts, jobs, ldap, mcp_server
 from folianto.api import v1
 from folianto.api.v1.deps import Db
+from folianto.api.v1.session import LoginSlots
 from folianto.config import Settings, get_settings
 from folianto.oauth import OAuthValidator
+from folianto.throttle import LoginThrottle
 
 OPENAPI_URL = "/api/openapi.json"
 DOCS_URL = "/api/docs"
@@ -77,6 +79,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(v1.router)
     app.state.oauth = OAuthValidator(settings) if settings.oauth_enabled else None
+    app.state.login_throttle = LoginThrottle(
+        settings.login_max_failures, settings.login_max_failures_per_address
+    )
+    app.state.login_slots = LoginSlots()
     app.state.ldap = ldap.Directory(settings) if settings.ldap_enabled else None
     app.state.mcp = mcp_server.McpEndpoint(mcp_server.build_server(), settings, app.state.oauth)
     app.router.routes.append(Route("/mcp", app.state.mcp, methods=["GET", "POST", "DELETE"]))
