@@ -1,13 +1,13 @@
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import libraries
 from folianto.indexing import index_document
 from folianto.models import Document
 from folianto.scanner import scan_folder
-from folianto.search import HIGHLIGHT_END, HIGHLIGHT_START, search_pages, tidy_snippet
+from folianto.search import HIGHLIGHT_END, HIGHLIGHT_START, search_pages, search_sql, tidy_snippet
 from tests.helpers import ENGLISH, GERMAN, make_pdf
 
 
@@ -46,6 +46,37 @@ async def test_respects_libraries_and_empty_queries(db: AsyncSession, tmp_path: 
     assert await search_pages(db, "Waschmaschine", [library_id + 1]) == []
     assert await search_pages(db, "   ", [library_id]) == []
     assert await search_pages(db, "Waschmaschine", [library_id], offset=1) == []
+
+
+async def test_finds_words_in_documents_of_unknown_language(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    make_pdf(tmp_path / "short.pdf", ["Serial 0815"])
+    library_id = await indexed_library(db, tmp_path)
+    assert len(await search_pages(db, "serial", [library_id])) == 1
+
+
+async def test_search_uses_the_indexes(db: AsyncSession, tmp_path: Path) -> None:
+    library_id = await indexed_library(db, tmp_path)
+    sql, parameters = search_sql(["english", "german"])
+    await db.execute(text("SET LOCAL enable_seqscan = off"))  # the test table is tiny
+    plan = "\n".join(
+        await db.scalars(
+            text(f"EXPLAIN {sql}"),
+            {
+                **parameters,
+                "query": "Waschmaschine",
+                "library_ids": [library_id],
+                "headline_options": "",
+                "limit": 10,
+                "offset": 0,
+                "document_id": None,
+                "language": None,
+            },
+        )
+    )
+    assert plan.count("Bitmap Index Scan on ix_pages_tsv") == 2
+    assert plan.count("Bitmap Index Scan on ix_pages_simple_tsv") == 1
 
 
 def test_tidy_snippet() -> None:

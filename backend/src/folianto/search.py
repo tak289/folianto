@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -27,21 +28,46 @@ def tidy_snippet(snippet: str) -> str:
 
 
 # Pages match if the query matches in the document's language configuration or, for words the
-# language-specific stemming does not handle (names, model numbers), in the "simple" one.
-SEARCH_SQL = text(
+# language-specific stemming does not handle (names, model numbers), in the "simple" one. Each
+# configuration is searched on its own: PostgreSQL can only use the indexes when the query does
+# not depend on the page.
+SEARCH_CONFIGS_SQL = text(
     """
-    WITH hits AS (
+    SELECT DISTINCT d.search_config
+    FROM documents d
+    JOIN library_folders f ON f.id = d.folder_id
+    WHERE f.library_id = ANY(:library_ids) AND d.search_config <> 'simple'
+    ORDER BY d.search_config
+    """
+)
+
+_MATCHES_IN_CONFIG = """
+        UNION
+        SELECT p.document_id, p.number
+        FROM pages p
+        JOIN documents d ON d.id = p.document_id
+        WHERE p.tsv @@ websearch_to_tsquery(
+                  CAST(CAST(:config_{number} AS text) AS regconfig), :query)
+          AND d.search_config = CAST(:config_{number} AS text)
+"""
+
+_SEARCH_SQL = """
+    WITH matches AS (
+        SELECT p.document_id, p.number
+        FROM pages p
+        WHERE p.simple_tsv @@ websearch_to_tsquery('simple', :query)
+        {configs}
+    ), hits AS (
         SELECT p.document_id, p.number, d.search_config,
                ts_rank_cd(p.tsv, websearch_to_tsquery(CAST(d.search_config AS regconfig), :query))
                + ts_rank_cd(p.simple_tsv, websearch_to_tsquery('simple', :query)) AS rank
-        FROM pages p
+        FROM matches
+        JOIN pages p ON p.document_id = matches.document_id AND p.number = matches.number
         JOIN documents d ON d.id = p.document_id
         JOIN library_folders f ON f.id = d.folder_id
         WHERE f.library_id = ANY(:library_ids)
           AND (CAST(:document_id AS integer) IS NULL OR d.id = CAST(:document_id AS integer))
           AND (CAST(:language AS text) IS NULL OR d.language = CAST(:language AS text))
-          AND (p.tsv @@ websearch_to_tsquery(CAST(d.search_config AS regconfig), :query)
-               OR p.simple_tsv @@ websearch_to_tsquery('simple', :query))
         ORDER BY rank DESC, p.document_id, p.number
         LIMIT :limit OFFSET :offset
     )
@@ -53,8 +79,15 @@ SEARCH_SQL = text(
     FROM hits
     JOIN pages p ON p.document_id = hits.document_id AND p.number = hits.number
     ORDER BY hits.rank DESC, hits.document_id, hits.number
-    """
-)
+"""
+
+
+def search_sql(configs: Sequence[str]) -> tuple[str, dict[str, str]]:
+    """The search statement for documents with these configurations, and its parameters."""
+    matches = "".join(_MATCHES_IN_CONFIG.format(number=n) for n in range(len(configs)))
+    parameters = {f"config_{number}": config for number, config in enumerate(configs)}
+    return _SEARCH_SQL.format(configs=matches), parameters
+
 
 HEADLINE_OPTIONS = (
     f"StartSel={HIGHLIGHT_START}, StopSel={HIGHLIGHT_END}, "
@@ -101,9 +134,12 @@ async def search_pages(
     """
     if not query.strip() or not library_ids:
         return []
+    configs = (await db.scalars(SEARCH_CONFIGS_SQL, {"library_ids": library_ids})).all()
+    sql, config_parameters = search_sql(configs)
     rows = await db.execute(
-        SEARCH_SQL,
+        text(sql),
         {
+            **config_parameters,
             "query": query,
             "library_ids": library_ids,
             "headline_options": HEADLINE_OPTIONS,
