@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 SESSION_COOKIE = "folianto_session"
 READ_METHODS = {"GET", "HEAD"}
 
-Db = Annotated[AsyncSession, Depends(get_session)]
+# The session ends before the response is sent: a slow download must not keep a database connection.
+Db = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def bearer_challenge(error: str | None = None) -> dict[str, str]:

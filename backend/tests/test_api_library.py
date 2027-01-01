@@ -1,11 +1,16 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2 as httpx
 from procrastinate import testing
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.pool import QueuePool
+from starlette.types import Message, Receive, Scope, Send
 
+from folianto.app import create_app
+from folianto.config import get_settings
+from folianto.db import get_engine
 from folianto.indexing import index_document
 from folianto.models import Document, Group, User
 from folianto.scanner import scan_folder
@@ -146,3 +151,34 @@ async def test_document_outside_folder_is_not_served(
     document.relative_path = "../outside.pdf"
     await db.commit()
     assert (await admin_client.get(f"/api/v1/documents/{document.id}/file")).status_code == 404
+
+
+async def test_downloads_do_not_hold_a_database_connection(
+    db: AsyncSession, admin_client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    """Slow clients would otherwise use up the connection pool."""
+    make_pdf(tmp_path / "a.pdf", [ENGLISH])
+    await create_library(admin_client, tmp_path, [])
+    await index_all(db)
+    document_id = await db.scalar(select(Document.id))
+    await db.close()
+    pool = cast(QueuePool, get_engine().pool)
+    connections: list[int] = []
+    app = create_app(get_settings())
+
+    async def observe(scope: Scope, receive: Receive, send: Send) -> None:
+        async def observed_send(message: Message) -> None:
+            if message["type"] == "http.response.body":
+                connections.append(pool.checkedout())
+            await send(message)
+
+        await app(scope, receive, observed_send)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=observe),
+        base_url="http://testserver",
+        cookies=admin_client.cookies,
+    ) as http:
+        response = await http.get(f"/api/v1/documents/{document_id}/file")
+    assert response.status_code == 200
+    assert connections and set(connections) == {0}
