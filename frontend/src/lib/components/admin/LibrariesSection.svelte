@@ -104,7 +104,7 @@
 						{library.name}
 						<div class="muted small">{library.description}</div>
 					</td>
-					<td>
+					<td data-label="Folders">
 						{#each library.folders ?? [] as folder (folder.path)}
 							<div><code>{folder.path}</code></div>
 							<div class="muted small">
@@ -125,8 +125,10 @@
 							{/if}
 						{/each}
 					</td>
-					<td>{library.groups?.map((g) => g.name).join(', ') || '–'}</td>
-					<td>{library.document_count}</td>
+					<td data-label="Groups">
+						{library.groups?.map((g) => g.name).join(', ') || '–'}
+					</td>
+					<td data-label="Documents">{library.document_count}</td>
 					<td class="actions">
 						<button class="secondary" onclick={() => scan(library)}> Scan </button>
 						<button class="secondary" onclick={() => editLibrary(library)}>

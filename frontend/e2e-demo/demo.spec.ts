@@ -78,3 +78,40 @@ test('every visitor has their own demo', async ({ browser, baseURL }) => {
 	await expect(other.getByRole('listitem').filter({ hasText: 'family' })).toBeVisible();
 	await expect(other.getByText('only-mine')).toBeHidden();
 });
+
+test('every page fits a small phone', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	const fits = async (name: string): Promise<void> => {
+		const width = await page.evaluate(() => document.documentElement.scrollWidth);
+		expect(width, `width of ${name}`).toBeLessThanOrEqual(360);
+	};
+
+	await page.goto('');
+	await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+	await fits('login');
+	await page.getByRole('button', { name: 'admin' }).click();
+	await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
+
+	for (const [path, text] of [
+		['?q=freedom', 'The Gettysburg Address'],
+		['documents/', 'Magna Carta'],
+		['admin/', '/srv/documents/literature'],
+		['account/', 'No tokens yet.'],
+		['about/', 'Copy report']
+	]) {
+		await page.goto(path);
+		await expect(page.getByText(text).first()).toBeVisible();
+		await fits(path);
+	}
+
+	// The page of the document fills the width, also after turning the phone
+	await page.goto('?q=freedom');
+	await page.getByRole('link', { name: 'The Gettysburg Address', exact: true }).click();
+	const sheet = page.locator('.pdfViewer .page').first();
+	const sheetWidth = async (): Promise<number> => (await sheet.boundingBox())?.width ?? 0;
+	await expect(page.locator('canvas').first()).toBeVisible();
+	await fits('document');
+	expect(await sheetWidth()).toBeGreaterThan(340);
+	await page.setViewportSize({ width: 740, height: 360 });
+	await expect.poll(sheetWidth).toBeGreaterThan(650);
+});

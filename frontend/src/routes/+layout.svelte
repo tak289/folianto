@@ -49,7 +49,7 @@
 	}
 </script>
 
-<div class="app">
+<div class="app" class:full={route === '/document'}>
 	<header>
 		<a class="brand" href={resolve('/')}>Folianto</a>
 		{#if session.user}
@@ -224,10 +224,53 @@
 		color: var(--text);
 		padding: 0 1px;
 	}
+	/* Phones: each row of a table becomes a block, and its cells name their column themselves. */
+	@media (max-width: 40rem) {
+		:global(main) {
+			padding-top: 1rem;
+		}
+		:global(table, tbody, tr) {
+			display: block;
+		}
+		:global(thead) {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		:global(tr) {
+			padding: 0.6rem 0;
+			border-bottom: 1px solid var(--border);
+		}
+		:global(td) {
+			display: block;
+			padding: 0.15rem 0;
+			border-bottom: none;
+			overflow-wrap: anywhere;
+		}
+		:global(td[data-label]) {
+			display: inline-block;
+			max-width: 100%;
+			margin-right: 1rem;
+		}
+		:global(td[data-label]::before) {
+			content: attr(data-label) ': ';
+			color: var(--muted);
+			font-size: 0.85rem;
+		}
+	}
 	.app {
 		min-height: 100vh;
 		display: flex;
 		flex-direction: column;
+	}
+	/* The document page fills the window and scrolls inside. dvh leaves out the bars of phone
+	   browsers. */
+	.app.full {
+		height: 100vh;
+		height: 100dvh;
+		min-height: 0;
 	}
 	header {
 		display: flex;
@@ -256,6 +299,31 @@
 	.user {
 		display: flex;
 		gap: 0.8rem;
+	}
+	@media (max-width: 40rem) {
+		header {
+			flex-wrap: wrap;
+			justify-content: space-between;
+			gap: 0.5rem 1rem;
+		}
+		nav {
+			order: 1;
+			flex: 1 0 100%;
+			flex-wrap: wrap;
+			gap: 0.3rem 0.7rem;
+			font-size: 0.95rem;
+		}
+		.user {
+			min-width: 0;
+		}
+		.user a {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.user button {
+			flex: none;
+		}
 	}
 	.center {
 		text-align: center;
