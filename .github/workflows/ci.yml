@@ -123,6 +123,27 @@ jobs:
           token: ${{ env.CODECOV_TOKEN }}
       - run: npm run build
 
+  # Files that are generated or written in shell, which the jobs above do not look at.
+  consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Check that the API types match the API
+        run: |
+          make api-types
+          git diff --exit-code -- frontend/src/lib/api/schema.d.ts ||
+            { echo "::error::Run 'make api-types' and commit the result."; exit 1; }
+      - name: Check the shell scripts
+        run: make lint-shell
+
   e2e:
     runs-on: ubuntu-latest
     defaults:
