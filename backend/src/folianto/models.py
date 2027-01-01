@@ -83,9 +83,7 @@ class User(Base):
     # change hands at the provider, the subject does not.
     oauth_identity: Mapped[str | None] = mapped_column(Text, unique=True)
     created_at: Mapped[datetime] = _now()
-    groups: Mapped[list["Group"]] = relationship(
-        secondary=user_groups, back_populates="users", lazy="selectin"
-    )
+    groups: Mapped[list["Group"]] = relationship(secondary=user_groups, lazy="selectin")
 
 
 class Group(Base):
@@ -93,9 +91,6 @@ class Group(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
-    users: Mapped[list[User]] = relationship(
-        secondary=user_groups, back_populates="groups", lazy="selectin"
-    )
 
 
 class Session(Base):

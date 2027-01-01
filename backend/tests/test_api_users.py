@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts, tokens
 from folianto.models import User
-from tests.helpers import login
+from tests.helpers import USER_PASSWORD, login
 
 
 async def test_user_and_group_administration(admin_client: httpx.AsyncClient, admin: User) -> None:
@@ -119,3 +119,26 @@ async def test_oauth_login_switch(
     assert linked["oauth_identity"] == "https://idp.example.org/ subject-1"
     unlinked = (await admin_client.patch(url, json={"oauth_login": False})).json()
     assert (unlinked["oauth_login"], unlinked["oauth_identity"]) == (False, None)
+
+
+async def test_loading_a_user_does_not_load_the_whole_group(db: AsyncSession, reader: User) -> None:
+    for number in range(3):
+        await accounts.create_user(
+            db, f"member{number}", USER_PASSWORD, "", groups=list(reader.groups)
+        )
+    await db.commit()
+    db.expunge_all()
+    loaded = await db.get(User, reader.id)
+    assert loaded is not None
+    assert [user.username for user in db.identity_map.values() if isinstance(user, User)] == [
+        "reader"
+    ]
+
+
+async def test_deleting_a_group_keeps_its_members(
+    admin_client: httpx.AsyncClient, reader: User
+) -> None:
+    [group] = reader.groups
+    assert (await admin_client.delete(f"/api/v1/groups/{group.id}")).status_code == 204
+    users = {user["username"]: user for user in (await admin_client.get("/api/v1/users")).json()}
+    assert users["reader"]["groups"] == []
