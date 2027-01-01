@@ -8,9 +8,9 @@ from typing import TypedDict
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.routing import Route
 
 from folianto import __version__, accounts, jobs, ldap, mcp_server
@@ -19,6 +19,7 @@ from folianto.api.v1.deps import Db
 from folianto.api.v1.session import LoginSlots
 from folianto.config import Settings, get_settings
 from folianto.db import session_scope
+from folianto.logs import untrusted
 from folianto.oauth import OAuthValidator
 from folianto.throttle import LoginThrottle
 from folianto.web_security import SecurityHeaders, page_policy, script_hashes, site_policy
@@ -74,6 +75,16 @@ async def announce_setup() -> None:
         log.warning("Folianto is not set up yet. Open /setup and enter FOLIANTO_SETUP_CODE")
 
 
+async def conflict(request: Request, error: Exception) -> JSONResponse:
+    """Two requests changed the same thing at the same time: each passed its own checks, and the
+    database refused the second one."""
+    log.warning(
+        "conflicting change", extra={"path": untrusted(request.url.path), "error": str(error)}
+    )
+    detail = "this conflicts with another change; reload and try again"
+    return JSONResponse({"detail": detail}, 409)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """While the server runs: keep the job queue open (to queue scans) and run the MCP
@@ -100,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(SecurityHeaders, policy=site_policy(settings.static_dir))
+    app.add_exception_handler(IntegrityError, conflict)
     app.include_router(v1.router)
     app.state.oauth = OAuthValidator(settings) if settings.oauth_enabled else None
     app.state.login_throttle = LoginThrottle(

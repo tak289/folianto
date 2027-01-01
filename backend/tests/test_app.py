@@ -1,13 +1,16 @@
 from pathlib import Path
 
+import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
 from procrastinate import testing
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import accounts, jobs
+from folianto.api.v1.deps import Db
 from folianto.app import SWAGGER_UI_CDN, announce_setup, create_app, swagger_ui_assets
 from folianto.config import Settings, get_settings
+from folianto.models import Group
 from tests.conftest import _clear_caches
 
 
@@ -88,3 +91,19 @@ async def test_the_server_starts_without_a_database(
     _clear_caches()
     await announce_setup()
     assert "cannot check whether the setup is done" in caplog.text
+
+
+async def test_conflicting_changes_are_reported_as_such(db: AsyncSession) -> None:
+    app = create_app(get_settings())
+
+    @app.post("/conflict")
+    async def add_the_same_group_twice(db: Db) -> None:
+        db.add_all([Group(name="family"), Group(name="family")])
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as http:
+        response = await http.post("/conflict")
+    assert response.status_code == 409
+    assert "another change" in response.json()["detail"]
