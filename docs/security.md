@@ -90,3 +90,13 @@ An LDAP login never takes over a local account of the same name. An OAuth login 
 account by the provider's fixed user id, and reaches local accounts and administrators only if
 an administrator allowed it; see
 [Connecting agents](agents.md#with-an-external-identity-provider-oauth-21).
+
+## What browsers may do
+
+Every response carries headers that limit what a browser does with it: a content security policy
+(scripts only from Folianto itself), `X-Content-Type-Options: nosniff`, and no embedding in
+pages of other sites (`frame-ancestors 'none'`, `X-Frame-Options: DENY`). A reverse proxy that
+adds scripts to the pages, for example for statistics, is blocked by this.
+
+Add `Strict-Transport-Security` in the reverse proxy if the host name is only ever used with
+HTTPS.

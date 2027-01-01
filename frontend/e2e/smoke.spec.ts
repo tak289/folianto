@@ -4,6 +4,12 @@ import { library, setupCode } from '../playwright.config';
 // One pass through the main path: first-run setup, a library, background indexing, search
 // and the document viewer.
 test('set up, index, search and open a document', async ({ page }) => {
+	// The content security policy must allow everything the pages do.
+	const violations: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('Content Security Policy')) violations.push(message.text());
+	});
+
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Welcome to Folianto' })).toBeVisible();
 	await page.getByLabel(/^Setup code/).fill('wrong-code');
@@ -40,4 +46,9 @@ test('set up, index, search and open a document', async ({ page }) => {
 	await page.getByRole('link', { name: 'Waschmaschine WTX' }).click();
 	await expect(page).toHaveURL(/\/document/);
 	await expect(page.locator('canvas').first()).toBeVisible();
+	await expect(page.locator('.textLayer').getByText(/Trommel/).first()).toBeVisible();
+
+	await page.goto('/api/docs');
+	await expect(page.getByRole('heading', { name: /Folianto API/ })).toBeVisible();
+	expect(violations).toEqual([]);
 });

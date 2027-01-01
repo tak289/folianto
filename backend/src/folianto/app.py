@@ -21,6 +21,7 @@ from folianto.config import Settings, get_settings
 from folianto.db import session_scope
 from folianto.oauth import OAuthValidator
 from folianto.throttle import LoginThrottle
+from folianto.web_security import SecurityHeaders, page_policy, script_hashes, site_policy
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    app.add_middleware(SecurityHeaders, policy=site_policy(settings.static_dir))
     app.include_router(v1.router)
     app.state.oauth = OAuthValidator(settings) if settings.oauth_enabled else None
     app.state.login_throttle = LoginThrottle(
@@ -121,13 +123,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get(DOCS_URL, include_in_schema=False)
     async def api_docs() -> HTMLResponse:
-        return get_swagger_ui_html(
+        page = get_swagger_ui_html(
             openapi_url=OPENAPI_URL,
             title="Folianto API",
             swagger_js_url=assets["swagger_js_url"],
             swagger_css_url=assets["swagger_css_url"],
             swagger_favicon_url=assets["swagger_favicon_url"],
         )
+        bundled = assets["swagger_js_url"].startswith("/")
+        page.headers["Content-Security-Policy"] = page_policy(
+            script_hashes(bytes(page.body).decode()),
+            () if bundled else ("https://cdn.jsdelivr.net",),
+        )
+        return page
 
     if settings.static_dir is not None and settings.static_dir.is_dir():
         setup_page = settings.static_dir / "setup" / "index.html"
