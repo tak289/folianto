@@ -112,6 +112,10 @@ async def test_reader_sees_only_permitted_documents(
     hits = (await http.get("/api/v1/search", params={"q": "Waschmaschine"})).json()["hits"]
     assert [(h["document"]["id"], h["page"]) for h in hits] == [(washer["id"], 2)]
     assert (await http.get("/api/v1/search", params={"q": "coffee"})).json()["hits"] == []
+    for language, found in (("de", 1), ("en", 0)):
+        params = {"q": "Waschmaschine", "language": language}
+        result = (await http.get("/api/v1/search", params=params)).json()
+        assert len(result["hits"]) == found
     assert (
         await http.get("/api/v1/search", params={"q": "Waschmaschine", "library_id": 999})
     ).json()["hits"] == []
