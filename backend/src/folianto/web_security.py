@@ -14,7 +14,9 @@ from pathlib import Path
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-_INLINE_SCRIPT = re.compile(r"<script(?:\s+type=\"module\")?\s*>(.*?)</script>", re.DOTALL)
+_INLINE_SCRIPT = re.compile(
+    r"<script(?:\s+type=\"module\")?\s*>(.*?)</script\s*>", re.DOTALL | re.IGNORECASE
+)
 
 HEADERS = {
     "X-Content-Type-Options": "nosniff",

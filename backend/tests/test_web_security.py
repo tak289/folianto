@@ -26,6 +26,7 @@ def directives(policy: str) -> dict[str, list[str]]:
 def test_script_hashes() -> None:
     assert len(script_hashes(PAGE)) == 1
     assert script_hashes(PAGE) == script_hashes('<script type="module">let a = 1;</script>')
+    assert script_hashes(PAGE) == script_hashes("<SCRIPT>let a = 1;</SCRIPT >")
     assert script_hashes("<p>no script</p>") == set()
 
 
@@ -71,10 +72,11 @@ def test_policy_of_the_api_documentation(tmp_path: Path, bundled: bool) -> None:
     response: httpx.Response = TestClient(create_app(Settings(static_dir=tmp_path))).get(
         "/api/docs"
     )
-    policy = directives(response.headers["content-security-policy"])
-    assert script_hashes(response.text) <= set(policy["script-src"])
-    assert script_hashes(response.text)
-    assert ("https://cdn.jsdelivr.net" in policy["script-src"]) is not bundled
+    sources = set(directives(response.headers["content-security-policy"])["script-src"])
+    hashes = script_hashes(response.text)
+    assert hashes
+    cdn = set() if bundled else {"https://cdn.jsdelivr.net"}
+    assert sources == {"'self'", "'wasm-unsafe-eval'"} | hashes | cdn
 
 
 async def test_other_connections_pass_through() -> None:

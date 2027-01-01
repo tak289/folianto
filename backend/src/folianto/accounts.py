@@ -71,7 +71,7 @@ async def complete_setup(db: AsyncSession, username: str, password: str, display
     db.add(AppState(key=SETUP_KEY, value=datetime.now(UTC).isoformat()))
     await db.execute(delete(AppState).where(AppState.key == SETUP_CODE_KEY))
     await db.flush()
-    log.info("setup completed", extra={"admin": username})
+    log.info("setup completed", extra={"admin": untrusted(username)})
     return user
 
 
@@ -118,7 +118,10 @@ async def set_password(
     user.password_hash = await hash_password_async(password)
     await end_access(db, user, revoke_tokens=revoke_tokens)
     await db.flush()
-    log.info("password changed", extra={"user": user.username, "tokens_revoked": revoke_tokens})
+    log.info(
+        "password changed",
+        extra={"user": untrusted(user.username), "tokens_revoked": revoke_tokens},
+    )
 
 
 async def end_access(db: AsyncSession, user: User, *, revoke_tokens: bool) -> None:
