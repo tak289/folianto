@@ -176,3 +176,7 @@ deb:
 
 archlinux:
   packager: "@MAINTAINER@"
+  # pacman does not run the installation script on upgrades. Without this one, systemd keeps the
+  # old units and the services keep running the old version.
+  scripts:
+    postupgrade: scripts/postinstall.sh

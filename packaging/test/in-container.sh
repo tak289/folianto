@@ -33,6 +33,9 @@ case "$DISTRO" in
         sed -i '/^NoExtract/d' /etc/pacman.conf # keep docs and man pages
         pacman -Syu --noconfirm --quiet namcap >/dev/null
         pacman -U --noconfirm /dist/folianto-*.pkg.tar.zst >/dev/null
+        bsdtar -xOf /dist/folianto-*.pkg.tar.zst .INSTALL | sed -n '/post_upgrade/,/^}/p' |
+            grep 'systemctl try-restart' >/dev/null || fail "an upgrade does not restart the services"
+        pacman -U --noconfirm /dist/folianto-*.pkg.tar.zst >/dev/null # runs as an upgrade
         ;;
     *) fail "unknown distribution $DISTRO" ;;
 esac
@@ -160,6 +163,6 @@ case "$DISTRO" in
     opensuse) zypper --non-interactive --quiet remove folianto >/dev/null ;;
     arch) pacman -R --noconfirm folianto >/dev/null ;;
 esac
-[ ! -e /usr/bin/folianto ] && [ ! -e /usr/lib/folianto ] || fail "files left after removal"
+if [ -e /usr/bin/folianto ] || [ -e /usr/lib/folianto ]; then fail "files left after removal"; fi
 ok "package removed cleanly"
 echo "PASSED: $DISTRO"
