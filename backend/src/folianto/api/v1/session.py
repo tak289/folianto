@@ -205,14 +205,15 @@ async def me(user: CurrentUser) -> UserOut:
 async def change_password(
     body: PasswordChange, user: SessionUser, db: Db, request: Request
 ) -> None:
-    """Change the own password. Ends all sessions of the user. Only for local accounts."""
+    """Change the own password. Ends all sessions of the user and revokes their access tokens
+    (unless `revoke_tokens` is false). Only for local accounts."""
     if user.source != "local":
         raise HTTPException(status.HTTP_409_CONFLICT, "the password is managed by the directory")
     attempt = begin_attempt(request, user.username)
     if not await verify_password_async(user.password_hash, body.current_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is wrong")
     attempt.forgive(success=True)
-    await accounts.set_password(db, user, body.new_password)
+    await accounts.set_password(db, user, body.new_password, revoke_tokens=body.revoke_tokens)
     await db.commit()
 
 

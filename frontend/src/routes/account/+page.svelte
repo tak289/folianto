@@ -79,6 +79,7 @@
 
 	let current = $state('');
 	let next = $state('');
+	let revokeTokens = $state(true);
 	let error = $state('');
 
 	async function submit(event: SubmitEvent): Promise<void> {
@@ -87,7 +88,11 @@
 		try {
 			await call(
 				api.PUT('/api/v1/session/password', {
-					body: { current_password: current, new_password: next }
+					body: {
+						current_password: current,
+						new_password: next,
+						revoke_tokens: revokeTokens
+					}
 				})
 			);
 			// Changing the password ends all sessions, so log in again.
@@ -217,6 +222,11 @@
 					autocomplete="new-password"
 				/>
 			</label>
+			<label class="inline">
+				<input type="checkbox" bind:checked={revokeTokens} />
+				Also revoke all access tokens (recommended if someone else may know the password)
+			</label>
+			<p class="muted">You are logged out everywhere and log in with the new password.</p>
 			{#if error}<p role="alert">{error}</p>{/if}
 			<button>Change password</button>
 		</form>
@@ -251,6 +261,11 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
+	}
+	label.inline {
+		display: flex !important;
+		align-items: baseline;
+		gap: 0.4rem;
 	}
 	.row {
 		display: flex;

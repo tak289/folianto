@@ -1,5 +1,7 @@
 import httpx2 as httpx
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from folianto import accounts, tokens
 from folianto.models import User
 from tests.helpers import login
 
@@ -71,3 +73,35 @@ async def test_new_user_can_log_in(admin_client: httpx.AsyncClient) -> None:
     await admin_client.post("/api/v1/users", json={"username": "anna", "password": "password1"})
     await login(admin_client, "anna", "password1")
     assert (await admin_client.get("/api/v1/session")).json()["username"] == "anna"
+
+
+async def test_password_reset_revokes_tokens(
+    admin_client: httpx.AsyncClient, db: AsyncSession, reader: User
+) -> None:
+    url = f"/api/v1/users/{reader.id}"
+    for revoke, left in ((False, 1), (True, 0)):
+        await tokens.create_token(db, reader, "agent", ["documents:read"], None)
+        await db.commit()
+        body = {"password": "password2", "revoke_tokens": revoke}
+        assert (await admin_client.patch(url, json=body)).status_code == 200
+        assert len(await tokens.list_tokens(db, reader)) == left
+
+
+async def test_disabling_a_user_ends_their_access_for_good(
+    admin_client: httpx.AsyncClient, db: AsyncSession, reader: User
+) -> None:
+    session = await accounts.start_session(db, reader, 1)
+    await tokens.create_token(db, reader, "agent", ["documents:read"], None)
+    await db.commit()
+    url = f"/api/v1/users/{reader.id}"
+    # Saving an active user again changes nothing.
+    assert (await admin_client.patch(url, json={"is_active": True})).status_code == 200
+    assert await accounts.session_user(db, session) is not None
+    await db.refresh(reader)
+    for active in (False, True):
+        response = await admin_client.patch(url, json={"is_active": active})
+        assert response.json()["is_active"] is active
+    db.expire_all()
+    await db.refresh(reader)
+    assert await accounts.session_user(db, session) is None
+    assert await tokens.list_tokens(db, reader) == []

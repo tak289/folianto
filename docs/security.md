@@ -35,3 +35,12 @@ such a proxy share one address, so the limit per address is not applied to them.
 
 Use `["*"]` only when nothing but the proxy can reach Folianto **and** the proxy replaces
 `X-Forwarded-For` instead of adding to it; otherwise clients can make up their address.
+
+## Ending access
+
+- **Changing or resetting a password** ends all sessions of the user and, unless you untick it,
+  revokes their access tokens. Scripts and agents then need a new token.
+- **Disabling a user** ends their sessions and revokes their tokens. Enabling the user again
+  does not bring them back. Users whom the LDAP synchronisation disables lose their sessions;
+  their tokens do not work while they are disabled.
+- **Removing a user from a group** takes effect with their next request.

@@ -41,6 +41,9 @@ class LoginRequest(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str = Field(max_length=1024)
     new_password: str = Password
+    revoke_tokens: bool = Field(
+        default=True, description="With a new password, also revoke all access tokens of the user."
+    )
 
 
 class GroupRef(BaseModel):
@@ -80,6 +83,10 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=128)
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=1024)
+    revoke_tokens: bool | None = Field(
+        default=None,
+        description="With a new password, also revoke all access tokens of the user (default: yes).",
+    )
     is_admin: bool | None = None
     is_active: bool | None = None
     group_ids: list[int] | None = None
