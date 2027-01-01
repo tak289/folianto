@@ -38,7 +38,7 @@ from folianto.auth import AuthError, Principal, bearer_principal, bearer_token
 from folianto.config import Settings, get_settings
 from folianto.db import session_scope
 from folianto.models import Document, Library
-from folianto.oauth import OAuthValidator
+from folianto.oauth import OAuthUnavailableError, OAuthValidator
 from folianto.tokens import SCOPE_DOCUMENTS_READ
 
 log = logging.getLogger(__name__)
@@ -633,6 +633,15 @@ class McpEndpoint:
         try:
             async with session_scope() as db:
                 principal = await bearer_principal(db, token, self.settings, self.validator)
+        except OAuthUnavailableError as error:
+            log.warning("cannot check a token", extra={"error": str(error)})
+            response = JSONResponse(
+                {"detail": "the identity provider is not available"},
+                503,
+                headers={"Retry-After": "30"},
+            )
+            await response(scope, receive, send)
+            return
         except AuthError as error:
             status = 403 if error.error == "insufficient_scope" else 401
             response = JSONResponse(

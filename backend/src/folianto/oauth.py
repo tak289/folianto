@@ -6,8 +6,11 @@ JWT access tokens are verified with the provider's published keys (JWKS). Opaque
 checked through token introspection (RFC 7662) instead.
 """
 
+import asyncio
 import logging
+import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +22,11 @@ from folianto.config import Settings
 log = logging.getLogger(__name__)
 
 JWKS_CACHE_SECONDS = 600
+# Ask the provider for its keys at most this often, whatever tokens come in.
+JWKS_RETRY_SECONDS = 30
+# How long known keys stay in use while the provider cannot be reached.
+JWKS_MAX_AGE_SECONDS = 24 * 3600
+MAX_CONNECTIONS = 10
 DISCOVERY_PATHS = ("/.well-known/openid-configuration", "/.well-known/oauth-authorization-server")
 
 
@@ -28,6 +36,10 @@ class OAuthError(Exception):
     def __init__(self, message: str, error: str = "invalid_token") -> None:
         super().__init__(message)
         self.error = error
+
+
+class OAuthUnavailableError(Exception):
+    """The identity provider could not be asked, so the token may or may not be valid."""
 
 
 @dataclass(frozen=True)
@@ -57,18 +69,29 @@ def token_scopes(claims: dict[str, Any]) -> frozenset[str]:
 class OAuthValidator:
     """Validates external access tokens according to the ``FOLIANTO_OAUTH_*`` settings."""
 
-    def __init__(self, settings: Settings, http: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        http: httpx.AsyncClient | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         if settings.oauth_issuer is None:
             raise ValueError("FOLIANTO_OAUTH_ISSUER is not set")
         self.settings = settings
         self.issuer = settings.oauth_issuer
-        self._http = http or httpx.AsyncClient(timeout=10)
+        self._http = http or httpx.AsyncClient(
+            timeout=10, limits=httpx.Limits(max_connections=MAX_CONNECTIONS)
+        )
+        self.clock = clock
         self._jwks_uri = settings.oauth_jwks_url
         self._keys: jwt.PyJWKSet | None = None
-        self._keys_fetched = 0.0
+        self._keys_fetched = -math.inf
+        self._keys_tried = -math.inf
+        self._keys_lock = asyncio.Lock()
 
     async def validate(self, token: str) -> ExternalIdentity:
-        """Check the token and return who it belongs to, or raise :class:`OAuthError`."""
+        """Check the token and return who it belongs to, or raise :class:`OAuthError`, or
+        :class:`OAuthUnavailableError` if the provider is needed but cannot be asked."""
         if self.settings.oauth_introspection_url:
             claims = await self._introspect(token)
         else:
@@ -94,18 +117,21 @@ class OAuthValidator:
     async def _decode(self, token: str) -> dict[str, Any]:
         try:
             header = jwt.get_unverified_header(token)
+            unverified = jwt.decode(token, options={"verify_signature": False})
         except jwt.InvalidTokenError as error:
             raise OAuthError("malformed token") from error
+        # Do not ask the provider for keys because of a token that is refused anyway.
+        if unverified.get("iss") != self.issuer:
+            raise OAuthError("token rejected: it is from another issuer")
         key = await self._signing_key(header.get("kid"))
-        audience = self.settings.oauth_audience
         try:
             claims: dict[str, Any] = jwt.decode(
                 token,
                 key=key,
                 algorithms=self.settings.oauth_algorithms,
                 issuer=self.issuer,
-                audience=audience,
-                options={"require": ["exp", "iss"], "verify_aud": audience is not None},
+                audience=self.settings.oauth_audience,
+                options={"require": ["exp", "iss", "aud"]},
                 leeway=30,
             )
         except jwt.InvalidTokenError as error:
@@ -113,35 +139,67 @@ class OAuthValidator:
         return claims
 
     async def _signing_key(self, kid: str | None) -> jwt.PyJWK:
-        keys = await self._key_set(refresh=False)
-        key = _find_key(keys, kid)
-        if key is None:
-            # The provider may have rotated its keys since we fetched them.
-            key = _find_key(await self._key_set(refresh=True), kid)
+        async with self._keys_lock:  # many requests at once load the keys only once
+            keys = self._keys
+            if keys is None or self._keys_age() >= JWKS_CACHE_SECONDS:
+                keys = await self._load_keys()
+            key = _find_key(keys, kid)
+            if key is None:
+                # The provider may have rotated its keys since we fetched them. Anyone can send
+                # tokens with made-up key ids, so this is not done for every one of them.
+                key = _find_key(await self._load_keys(), kid)
         if key is None:
             raise OAuthError("token signed with an unknown key")
         return key
 
-    async def _key_set(self, *, refresh: bool) -> jwt.PyJWKSet:
-        fresh = time.monotonic() - self._keys_fetched < JWKS_CACHE_SECONDS
-        if self._keys is not None and fresh and not refresh:
-            return self._keys
-        uri = self._jwks_uri or await self._discover_jwks_uri()
-        response = await self._http.get(uri)
-        response.raise_for_status()
-        self._keys = jwt.PyJWKSet.from_dict(response.json())
-        self._keys_fetched = time.monotonic()
-        log.info("signing keys loaded", extra={"jwks": uri, "keys": len(self._keys.keys)})
+    def _keys_age(self) -> float:
+        return self.clock() - self._keys_fetched
+
+    async def _load_keys(self) -> jwt.PyJWKSet:
+        """Fetch the provider's keys, unless that was tried just now. If the provider cannot be
+        reached, the last known keys stay in use for a while."""
+        now = self.clock()
+        if now - self._keys_tried >= JWKS_RETRY_SECONDS:
+            self._keys_tried = now
+            try:
+                self._keys = await self._fetch_keys()
+                self._keys_fetched = now
+            except OAuthUnavailableError as error:
+                log.warning("cannot load signing keys", extra={"error": str(error)})
+        if self._keys is None or self._keys_age() >= JWKS_MAX_AGE_SECONDS:
+            raise OAuthUnavailableError("the identity provider's keys are not available")
         return self._keys
+
+    async def _fetch_keys(self) -> jwt.PyJWKSet:
+        uri = self._jwks_uri or await self._discover_jwks_uri()
+        response = await self._request("GET", uri)
+        if response.status_code != 200:
+            raise OAuthUnavailableError(f"{uri} answered {response.status_code}")
+        try:
+            keys = jwt.PyJWKSet.from_dict(response.json())
+        except (ValueError, AttributeError, jwt.PyJWTError) as error:
+            raise OAuthUnavailableError(f"no usable keys at {uri}: {error}") from error
+        log.info("signing keys loaded", extra={"jwks": uri, "keys": len(keys.keys)})
+        return keys
 
     async def _discover_jwks_uri(self) -> str:
         base = self.issuer.rstrip("/")
         for path in DISCOVERY_PATHS:
-            response = await self._http.get(base + path)
-            if response.status_code == 200 and "jwks_uri" in response.json():
-                self._jwks_uri = str(response.json()["jwks_uri"])
-                return self._jwks_uri
-        raise OAuthError(f"no jwks_uri found for issuer {self.issuer}")
+            response = await self._request("GET", base + path)
+            if response.status_code == 200:
+                uri = _json_object(response).get("jwks_uri")
+                if isinstance(uri, str):
+                    self._jwks_uri = uri
+                    return uri
+        raise OAuthUnavailableError(f"no jwks_uri found for issuer {self.issuer}")
+
+    async def _request(self, method: str, url: str, **options: Any) -> httpx.Response:
+        try:
+            return await self._http.request(method, url, **options)
+        except httpx.HTTPError as error:
+            raise OAuthUnavailableError(
+                f"cannot reach the identity provider: {error or type(error).__name__}"
+            ) from error
 
     async def _introspect(self, token: str) -> dict[str, Any]:
         settings = self.settings
@@ -149,22 +207,22 @@ class OAuthValidator:
         secret = (
             settings.oauth_client_secret.get_secret_value() if settings.oauth_client_secret else ""
         )
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             settings.oauth_introspection_url,
             data={"token": token, "token_type_hint": "access_token"},
             auth=(settings.oauth_client_id or "", secret),
         )
         if response.status_code != 200:
             log.warning("introspection failed", extra={"status": response.status_code})
-            raise OAuthError("token introspection failed")
-        claims: dict[str, Any] = response.json()
+            raise OAuthUnavailableError("token introspection failed")
+        claims = _json_object(response)
         if not claims.get("active"):
             raise OAuthError("token is not active")
         if claims.get("iss", self.issuer) != self.issuer:
             raise OAuthError("token from another issuer")
-        audience = settings.oauth_audience
         aud = claims.get("aud")
-        if audience and audience not in (aud if isinstance(aud, list) else [aud]):
+        if settings.oauth_audience not in (aud if isinstance(aud, list) else [aud]):
             raise OAuthError("token for another audience")
         return claims
 
@@ -177,3 +235,11 @@ def _find_key(keys: jwt.PyJWKSet, kid: str | None) -> jwt.PyJWK | None:
         if kid is None or key.key_id == kid:
             return key
     return None
+
+
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        value = response.json()
+    except ValueError as error:
+        raise OAuthUnavailableError("the identity provider did not answer with JSON") from error
+    return value if isinstance(value, dict) else {}

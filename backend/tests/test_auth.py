@@ -24,7 +24,7 @@ def test_bearer_token(header: str | None, token: str | None) -> None:
 
 
 def oauth(issuer: Issuer, **settings: object) -> tuple[Settings, OAuthValidator]:
-    config = Settings(oauth_issuer=issuer.url, **settings)  # type: ignore[arg-type]
+    config = Settings(oauth_issuer=issuer.url, oauth_audience="folianto", **settings)  # type: ignore[arg-type]
     return config, OAuthValidator(config, httpx.AsyncClient(transport=issuer.transport()))
 
 

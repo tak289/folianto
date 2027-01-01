@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # External OAuth 2.1 authorization server (OpenID Connect provider). Folianto only
     # validates its access tokens; it never issues any.
     oauth_issuer: str | None = None
+    # Required with an issuer: providers also issue tokens for other applications.
     oauth_audience: str | None = None
     oauth_jwks_url: str | None = None  # default: from the issuer's discovery document
     oauth_required_scopes: list[str] = ["documents:read"]
@@ -127,6 +128,15 @@ class Settings(BaseSettings):
         if self.tls_self_signed and self.tls_cert is not None:
             raise ValueError(
                 "set either FOLIANTO_TLS_CERT and FOLIANTO_TLS_KEY or FOLIANTO_TLS_SELF_SIGNED"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _oauth_settings(self) -> Self:
+        if self.oauth_issuer is not None and not self.oauth_audience:
+            raise ValueError(
+                "FOLIANTO_OAUTH_AUDIENCE must be set together with FOLIANTO_OAUTH_ISSUER: without "
+                "it, tokens that the provider issued for other applications would be accepted"
             )
         return self
 
