@@ -113,12 +113,14 @@ backend/
 frontend/
   vite.config.ts              SvelteKit and Vite configuration
   src/routes/                 pages (search, document, documents, admin, setup, login, account, about)
-  src/lib/                    logger, session state, helpers, PDF viewer component
+  src/lib/                    logger, session state, helpers
+  src/lib/components/         PDF viewer, dialogs, the sections of the administration page
   src/lib/api/                API client and generated types (schema.d.ts)
 deploy/
   Dockerfile                  multi-stage image: frontend build, Python venv, runtime
   compose.yaml                postgres, app, worker
   docker-entrypoint.sh        prepares the mounted folders, then drops to the user folianto
+  test/                       starts the image with Compose and checks that it works
   config/                     templates: folianto.env, PostgreSQL configuration
 packaging/
   nfpm.yaml, build.sh         deb, rpm and Arch Linux packages (bundled Python runtime)
