@@ -37,6 +37,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/packages.yml
     with:
       release-tag: ${{ needs.release-please.outputs.tag }}

@@ -100,3 +100,19 @@ adds scripts to the pages, for example for statistics, is blocked by this.
 
 Add `Strict-Transport-Security` in the reverse proxy if the host name is only ever used with
 HTTPS.
+
+## Checking downloads
+
+Releases after 0.13.0 carry `SHA256SUMS` next to the packages, and a build provenance signed by
+GitHub: proof that the files were built by Folianto's release workflow from the tagged source.
+Check a package before you install it, with the [GitHub CLI](https://cli.github.com/) for the
+provenance:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify folianto_*.deb --repo tak289/folianto
+```
+
+The checksums alone only find damaged downloads: whoever can replace a package can replace them
+too. Packages from the openSUSE Build Service are signed, and the package manager checks the
+signature by itself.

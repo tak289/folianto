@@ -198,8 +198,9 @@ change or otherwise have the right to submit it under the project's licence, as 
 [release-please](https://github.com/googleapis/release-please) keeps a release pull request open
 on `main` with the next version (from the commit types: `feat` raises the minor version, `fix`
 the patch version; the first release was 0.9.0) and the changelog. Merging it tags the release;
-the release workflow then builds and tests the packages, attaches them to the GitHub release and
-pushes the container image to `ghcr.io/tak289/folianto`. The version lives in `backend/src/folianto/_version.py` and
+the release workflow then builds and tests the packages, attaches them to the GitHub release
+with `SHA256SUMS`, signs their build provenance and pushes the container image to
+`ghcr.io/tak289/folianto`. The version lives in `backend/src/folianto/_version.py` and
 `frontend/package.json`; release-please updates both.
 
 ## Licence

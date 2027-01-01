@@ -2,7 +2,8 @@ name: Packages
 
 # Builds and tests the deb, rpm and Arch Linux packages and the container image. Runs on
 # pull requests that touch packaging; for a release (called from release.yml) it attaches
-# the packages to the GitHub release and pushes the image to the GitHub Container Registry.
+# the packages with their checksums to the GitHub release, signs their build provenance and
+# pushes the image to the GitHub Container Registry.
 on:
   pull_request:
     paths:
@@ -30,6 +31,8 @@ concurrency:
 
 env:
   NFPM_VERSION: 2.49.2
+  # SHA-256 of nfpm_VERSION_amd64.deb, from checksums.txt of the nFPM release.
+  NFPM_SHA256: e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
@@ -53,6 +56,7 @@ jobs:
         run: |
           gh release download "v$NFPM_VERSION" --repo goreleaser/nfpm \
             --pattern "nfpm_${NFPM_VERSION}_amd64.deb" --dir "$RUNNER_TEMP"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm_${NFPM_VERSION}_amd64.deb" | sha256sum --check
           sudo dpkg -i "$RUNNER_TEMP/nfpm_${NFPM_VERSION}_amd64.deb"
       - run: make packages
       - name: Test the packages in Debian, openSUSE and Arch Linux containers
@@ -70,7 +74,30 @@ jobs:
         if: inputs.release-tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release-tag }}" dist/folianto* --clobber
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          cd dist
+          sha256sum folianto* > SHA256SUMS
+          gh release upload "$TAG" folianto* SHA256SUMS --clobber
+
+  # A job of its own, so that the build and its dependencies never hold the permission to sign.
+  provenance:
+    needs: packages
+    if: inputs.release-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the checksums of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release-tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
 
   image:
     runs-on: ubuntu-latest
