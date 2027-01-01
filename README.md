@@ -57,9 +57,11 @@ how to move a 0.9.0 installation from the named volume.
 
 ## First steps
 
-1. Open the web interface. On the first visit the **setup wizard** asks for the administrator's
-   user name and password. It runs only once: afterwards `/setup` leads to the start page, and
-   the API refuses another setup (`409 Conflict`).
+1. Open the web interface. On the first visit the **setup wizard** asks for the setup code
+   and the administrator's user name and password. The server logs the code at start; to see it
+   again, run `docker compose exec app folianto setup-code` or, with the packages,
+   `sudo folianto setup-code`. The wizard runs only once: afterwards `/setup` leads to the start
+   page, and the API refuses another setup (`409 Conflict`).
 2. Under **Administration**, add a library: a name and one or more folders (paths as the server
    sees them, e.g. `/libraries/sample` inside the container). The folders are scanned and indexed
    in the background; the About page shows how many documents are still waiting.
@@ -121,7 +123,8 @@ Settings are environment variables, or lines in `.env` in the working directory 
 | `FOLIANTO_HOST`, `FOLIANTO_PORT` | `127.0.0.1`, `8000` | address of the web server |
 | `FOLIANTO_TLS_CERT`, `FOLIANTO_TLS_KEY` | – | serve HTTPS directly with your certificate |
 | `FOLIANTO_TLS_SELF_SIGNED` | `false` | serve HTTPS with a self-signed certificate that Folianto creates and renews (names: `FOLIANTO_TLS_HOSTNAMES`) |
-| `FOLIANTO_COOKIE_SECURE` | `false` | send the session cookie over HTTPS only |
+| `FOLIANTO_COOKIE_SECURE` | automatic | send the session cookie over HTTPS only, see [docs/security.md](docs/security.md) |
+| `FOLIANTO_SETUP_CODE` | random | code for creating the first administrator |
 | `FOLIANTO_SESSION_DAYS` | `14` | how long a login stays valid |
 | `FOLIANTO_SCAN_INTERVAL_MINUTES` | `60` | rescan interval of the worker (at most hourly) |
 | `FOLIANTO_OCR_ENABLED` | `true` | OCR of scans with Tesseract, if installed |

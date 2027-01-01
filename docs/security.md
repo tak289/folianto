@@ -4,6 +4,31 @@ What Folianto does to protect an installation, and what is left to you. To repor
 vulnerability, see
 [SECURITY.md](https://github.com/tak289/folianto/blob/main/SECURITY.md).
 
+## First start
+
+Whoever creates the first administrator controls the installation, so the setup wizard asks for
+a code that only someone with access to the server knows. The server logs it at every start
+until the setup is done, and `folianto setup-code` prints it:
+
+```sh
+docker compose exec app folianto setup-code     # Docker Compose
+sudo folianto setup-code                        # packages
+```
+
+For automated installations, set the code yourself with `FOLIANTO_SETUP_CODE`.
+
+The compose stack publishes Folianto only on the machine itself. Set `FOLIANTO_PUBLISH_ADDRESS`
+in `deploy/.env` to reach it from other machines, and use HTTPS then: with plain HTTP, passwords
+and sessions can be read on the way.
+
+## HTTPS and the session cookie
+
+The session cookie is limited to HTTPS when Folianto serves HTTPS itself, when
+`FOLIANTO_PUBLIC_URL` starts with `https://`, or when a trusted reverse proxy says that the
+login came in over HTTPS. Browsers then do not send the cookie over plain HTTP, so logging in at
+an `http://` address of the same installation does not work. `FOLIANTO_COOKIE_SECURE=true` or
+`false` overrides this.
+
 ## Logins
 
 Wrong passwords are counted for 15 minutes:

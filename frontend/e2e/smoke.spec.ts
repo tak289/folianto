@@ -1,14 +1,18 @@
 import { expect, test } from '@playwright/test';
-import { library } from '../playwright.config';
+import { library, setupCode } from '../playwright.config';
 
 // One pass through the main path: first-run setup, a library, background indexing, search
 // and the document viewer.
 test('set up, index, search and open a document', async ({ page }) => {
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Welcome to Folianto' })).toBeVisible();
+	await page.getByLabel(/^Setup code/).fill('wrong-code');
 	await page.getByLabel('User name').fill('admin');
 	await page.getByLabel(/^Password/).fill('e2e-password');
 	await page.getByLabel('Repeat password').fill('e2e-password');
+	await page.getByRole('button', { name: 'Create administrator' }).click();
+	await expect(page.getByRole('alert')).toContainText('wrong setup code');
+	await page.getByLabel(/^Setup code/).fill(setupCode);
 	await page.getByRole('button', { name: 'Create administrator' }).click();
 
 	await expect(page.getByRole('heading', { name: 'Libraries' })).toBeVisible();

@@ -28,6 +28,9 @@ class SetupStatus(BaseModel):
 
 
 class SetupRequest(BaseModel):
+    setup_code: str = Field(
+        max_length=128, description="Proves access to the server; logged at its start."
+    )
     username: str = Username
     password: str = Password
     display_name: str = Field(default="", max_length=128)

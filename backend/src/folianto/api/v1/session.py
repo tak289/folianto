@@ -117,23 +117,26 @@ def begin_attempt(request: Request, username: str) -> Attempt:
     return Attempt(throttle, username, address, shared)
 
 
-def set_session_cookie(response: Response, token: str) -> None:
+def set_session_cookie(request: Request, response: Response, token: str) -> None:
     settings = get_settings()
+    secure = settings.cookie_secure
+    if secure is None:
+        secure = settings.https_expected or request.url.scheme == "https"
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=settings.session_days * 86400,
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=secure,
         path="/",
     )
 
 
-async def login_response(db: Db, user: User, response: Response) -> UserOut:
+async def login_response(db: Db, user: User, request: Request, response: Response) -> UserOut:
     token = await accounts.start_session(db, user, get_settings().session_days)
     await db.commit()
-    set_session_cookie(response, token)
+    set_session_cookie(request, response, token)
     return UserOut.model_validate(user)
 
 
@@ -143,14 +146,24 @@ async def setup_status(db: Db) -> SetupStatus:
     return SetupStatus(setup_required=not await accounts.setup_completed(db))
 
 
-@router.post("/setup", status_code=status.HTTP_201_CREATED, responses=problems(409))
-async def setup(body: SetupRequest, db: Db, response: Response) -> UserOut:
-    """Create the first administrator and log in. Only possible once."""
+@router.post("/setup", status_code=status.HTTP_201_CREATED, responses=problems(403, 409))
+async def setup(body: SetupRequest, db: Db, request: Request, response: Response) -> UserOut:
+    """Create the first administrator and log in. Only possible once, and only with the setup
+    code, which the server logs at start and `folianto setup-code` prints."""
+    preset = get_settings().setup_code
+    code = await accounts.setup_code(db, preset.get_secret_value() if preset else None)
+    if code is not None and not accounts.same_setup_code(code, body.setup_code):
+        await db.commit()  # keeps a code that was only created now
+        log.warning("setup refused: wrong setup code")
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "wrong setup code; it is in the server's log, or run: folianto setup-code",
+        )
     try:
         user = await accounts.complete_setup(db, body.username, body.password, body.display_name)
     except accounts.AccountError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-    return await login_response(db, user, response)
+    return await login_response(db, user, request, response)
 
 
 @router.post("/session", responses=problems(401, 429, 503))
@@ -178,7 +191,7 @@ async def login(body: LoginRequest, db: Db, request: Request, response: Response
         await asyncio.sleep(max(0.0, started + MIN_REFUSAL_SECONDS - time.monotonic()))
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong username or password")
     attempt.forgive(success=True)
-    return await login_response(db, user, response)
+    return await login_response(db, user, request, response)
 
 
 @router.delete("/session", status_code=status.HTTP_204_NO_CONTENT)

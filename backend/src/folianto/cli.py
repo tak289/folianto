@@ -1,4 +1,4 @@
-"""Command-line entry point: ``folianto serve | migrate | worker | backup | restore | mcp``, ...
+"""Command-line entry point: ``folianto serve``, ``migrate``, ``worker``, ``backup``, ...
 
 Run ``folianto --help`` for the full list of commands.
 """
@@ -99,6 +99,23 @@ def openapi(settings: Settings) -> None:
     sys.stdout.write("\n")
 
 
+def setup_code(settings: Settings) -> None:
+    """Print the code that the setup wizard asks for (nothing once the setup is done)."""
+    from folianto import accounts
+    from folianto.db import session_scope
+
+    async def read() -> str | None:
+        preset = settings.setup_code
+        async with session_scope() as db:
+            return await accounts.setup_code(db, preset.get_secret_value() if preset else None)
+
+    code = asyncio.run(read())
+    if code is None:
+        log.info("the setup is already done; there is no setup code any more")
+    else:
+        sys.stdout.write(f"{code}\n")
+
+
 def mcp(settings: Settings) -> None:
     """Serve MCP over stdin/stdout for a local agent (token in FOLIANTO_MCP_TOKEN)."""
     from folianto import mcp_server
@@ -113,6 +130,7 @@ COMMANDS = {
     "mcp": mcp,
     "openapi": openapi,
     "backup": backup,
+    "setup-code": setup_code,
 }
 
 

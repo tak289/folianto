@@ -171,7 +171,7 @@ Folianto's resource metadata, which must name a server that issues tokens for Fo
 Hosted agents (e.g. web-based assistants) reach Folianto from the internet, so it needs HTTPS:
 
 - Put Folianto behind a reverse proxy or a tunnel (e.g. Cloudflare Tunnel) and set
-  `FOLIANTO_PUBLIC_URL` to the public URL and `FOLIANTO_COOKIE_SECURE=true`.
+  `FOLIANTO_PUBLIC_URL` to the public `https://` URL.
 - The proxy must pass the `Authorization` header to Folianto unchanged.
 - An access gate in front of Folianto (such as Cloudflare Access) would block agents: exempt
   `/mcp` and `/.well-known/oauth-protected-resource*`, which Folianto protects itself.

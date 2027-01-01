@@ -49,7 +49,7 @@ services:
     restart: unless-stopped
     command: ["sh", "-c", "folianto migrate && exec folianto serve"]
     ports:
-      - "${FOLIANTO_PUBLISH_PORT:-8000}:8000"
+      - "${FOLIANTO_PUBLISH_ADDRESS:-127.0.0.1}:${FOLIANTO_PUBLISH_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from procrastinate import testing
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import jobs
-from folianto.app import SWAGGER_UI_CDN, create_app, swagger_ui_assets
-from folianto.config import Settings
+from folianto import accounts, jobs
+from folianto.app import SWAGGER_UI_CDN, announce_setup, create_app, swagger_ui_assets
+from folianto.config import Settings, get_settings
+from tests.conftest import _clear_caches
 
 
 def test_health() -> None:
@@ -56,3 +59,32 @@ def test_job_queue_is_open_while_the_server_runs() -> None:
     with jobs.app.replace_connector(connector), TestClient(create_app(Settings())):
         assert connector.states == ["open_async"]
     assert connector.states == ["open_async", "closed_async"]
+
+
+async def test_the_setup_code_is_logged_until_the_setup_is_done(
+    db: AsyncSession, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await announce_setup()
+    code = await accounts.setup_code(db)
+    assert code is not None
+    assert code in caplog.text
+    caplog.clear()
+    monkeypatch.setenv("FOLIANTO_SETUP_CODE", "preset-code")
+    get_settings.cache_clear()
+    await announce_setup()
+    assert "enter FOLIANTO_SETUP_CODE" in caplog.text
+    assert "preset-code" not in caplog.text
+    await accounts.complete_setup(db, "admin", "password1", "")
+    await db.commit()
+    caplog.clear()
+    await announce_setup()
+    assert caplog.text == ""
+
+
+async def test_the_server_starts_without_a_database(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("FOLIANTO_DATABASE_URL", "postgresql+psycopg://x:x@127.0.0.1:1/x")
+    _clear_caches()
+    await announce_setup()
+    assert "cannot check whether the setup is done" in caplog.text

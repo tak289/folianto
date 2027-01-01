@@ -59,7 +59,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Setup
-		 * @description Create the first administrator and log in. Only possible once.
+		 * @description Create the first administrator and log in. Only possible once, and only with the setup
+		 *     code, which the server logs at start and `folianto setup-code` prints.
 		 */
 		post: operations['setup_api_v1_setup_post'];
 		delete?: never;
@@ -829,6 +830,11 @@ export interface components {
 		};
 		/** SetupRequest */
 		SetupRequest: {
+			/**
+			 * Setup Code
+			 * @description Proves access to the server; logged at its start.
+			 */
+			setup_code: string;
 			/** Username */
 			username: string;
 			/** Password */
@@ -1115,6 +1121,15 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['UserOut'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
 				};
 			};
 			/** @description Conflict */

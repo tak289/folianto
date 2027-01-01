@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONFIG_FILE = Path("/etc/folianto/folianto.env")
@@ -52,7 +52,11 @@ class Settings(BaseSettings):
     embedding_model: str = "bge-m3"
     embedding_api_key: SecretStr | None = None
     embedding_max_chars: int = 4000  # text per page sent to the model
-    cookie_secure: bool = False
+    # Send the session cookie over HTTPS only. Default: if Folianto serves HTTPS itself, if the
+    # public URL starts with https://, or if the login came in over HTTPS.
+    cookie_secure: bool | None = None
+    # The code for creating the first administrator. Default: a random one, which is logged.
+    setup_code: SecretStr | None = Field(default=None, min_length=8)
     scan_interval_minutes: int = 60
 
     # Folianto's own files (e.g. the self-signed certificate). Default: the systemd state
@@ -157,6 +161,11 @@ class Settings(BaseSettings):
     @property
     def tls_enabled(self) -> bool:
         return self.tls_cert is not None or self.tls_self_signed
+
+    @property
+    def https_expected(self) -> bool:
+        """Whether browsers reach Folianto over HTTPS, as far as the settings tell."""
+        return self.tls_enabled or (self.public_url or "").lower().startswith("https://")
 
     @property
     def state_dir(self) -> Path:

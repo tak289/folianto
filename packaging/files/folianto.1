@@ -49,6 +49,11 @@ and
 .B folianto\-worker.service
 first.
 .TP
+.B setup\-code
+Print the code that the setup wizard asks for when the first administrator is created.
+.B serve
+also logs it at start, until the setup is done.
+.TP
 .B mcp \-\-stdio
 Serve the Model Context Protocol over standard input and output, for an AI agent on the same
 machine. Authenticates with the personal access token in
@@ -136,10 +141,16 @@ headers are believed. Default:
 .IR "[\(dq127.0.0.1\(dq, \(dq::1\(dq]" .
 .TP
 .B FOLIANTO_COOKIE_SECURE
-Send the session cookie over HTTPS only. Set to
-.I true
-when Folianto is reached through HTTPS. Default:
-.IR false .
+Send the session cookie over HTTPS only. Default: yes if Folianto serves HTTPS itself, if
+.B FOLIANTO_PUBLIC_URL
+starts with
+.I https://
+or if the login came in over HTTPS.
+.TP
+.B FOLIANTO_SETUP_CODE
+The code for creating the first administrator, at least 8 characters. Default: a random one,
+see
+.BR setup\-code .
 .TP
 .B FOLIANTO_PUBLIC_URL
 Public base URL of the installation, used in OAuth metadata.

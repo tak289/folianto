@@ -1,5 +1,6 @@
 """FastAPI application factory."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -9,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Route
 
 from folianto import __version__, accounts, jobs, ldap, mcp_server
@@ -16,8 +18,11 @@ from folianto.api import v1
 from folianto.api.v1.deps import Db
 from folianto.api.v1.session import LoginSlots
 from folianto.config import Settings, get_settings
+from folianto.db import session_scope
 from folianto.oauth import OAuthValidator
 from folianto.throttle import LoginThrottle
+
+log = logging.getLogger(__name__)
 
 OPENAPI_URL = "/api/openapi.json"
 DOCS_URL = "/api/docs"
@@ -53,11 +58,27 @@ def swagger_ui_assets(static_dir: Path | None) -> SwaggerUIAssets:
     }
 
 
+async def announce_setup() -> None:
+    """Log the code for creating the first administrator while the setup is not done."""
+    preset = get_settings().setup_code
+    try:
+        async with session_scope() as db:
+            code = await accounts.setup_code(db, preset.get_secret_value() if preset else None)
+    except SQLAlchemyError as error:
+        log.warning("cannot check whether the setup is done", extra={"error": str(error)})
+        return
+    if code is not None and preset is None:
+        log.warning("Folianto is not set up yet. Open /setup and enter the setup code %s", code)
+    elif code is not None:
+        log.warning("Folianto is not set up yet. Open /setup and enter FOLIANTO_SETUP_CODE")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """While the server runs: keep the job queue open (to queue scans) and run the MCP
     transport."""
     endpoint: mcp_server.McpEndpoint = app.state.mcp
+    await announce_setup()
     async with jobs.app.open_async(), endpoint.session_manager.run():
         yield
     if app.state.oauth is not None:
