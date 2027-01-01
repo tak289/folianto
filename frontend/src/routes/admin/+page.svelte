@@ -11,6 +11,7 @@
 		type SystemInfo,
 		type User
 	} from '#lib/api/client.ts';
+	import PasswordDialog from '#lib/components/PasswordDialog.svelte';
 	import { formatBytes, formatDate } from '#lib/format.ts';
 	import { getLogger } from '#lib/logger.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -44,6 +45,8 @@
 	let userAdmin = $state(false);
 	let userGroups = $state<number[]>([]);
 	let groupName = $state('');
+	// The user whose password is being reset
+	let passwordUser = $state<User | null>(null);
 
 	async function attempt(action: () => Promise<unknown>, done?: string): Promise<boolean> {
 		error = '';
@@ -245,15 +248,13 @@
 		});
 	}
 
-	function resetPassword(user: User): void {
-		const password = prompt(`New password for ${user.username} (at least 8 characters):`);
-		if (!password) return;
+	function resetPassword(user: User, password: string, revokeTokens: boolean): void {
 		void attempt(
 			() =>
 				call(
 					api.PATCH('/api/v1/users/{user_id}', {
 						params: { path: { user_id: user.id } },
-						body: { password }
+						body: { password, revoke_tokens: revokeTokens }
 					})
 				),
 			`Password of “${user.username}” changed.`
@@ -478,7 +479,7 @@
 							{/if}
 							<td class="actions">
 								{#if user.source === 'local'}
-									<button class="secondary" onclick={() => resetPassword(user)}>
+									<button class="secondary" onclick={() => (passwordUser = user)}>
 										Password
 									</button>
 								{/if}
@@ -668,6 +669,14 @@
 				</form>
 			{/if}
 		</section>
+	{/if}
+	{#if passwordUser}
+		{@const user = passwordUser}
+		<PasswordDialog
+			username={user.username}
+			onsave={(password, revokeTokens) => resetPassword(user, password, revokeTokens)}
+			onclose={() => (passwordUser = null)}
+		/>
 	{/if}
 </main>
 

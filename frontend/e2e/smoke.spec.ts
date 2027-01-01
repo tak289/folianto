@@ -53,6 +53,23 @@ test('set up, index, search and open a document', async ({ page }) => {
 			.first()
 	).toBeVisible();
 
+	// An administrator resets a password in a dialog with hidden fields.
+	await page.goto('/admin');
+	await page.getByLabel('User name').fill('anna');
+	await page.getByLabel(/^Password/).fill('first-password');
+	await page.getByRole('button', { name: 'Create user' }).click();
+	await page.getByRole('row', { name: /anna/ }).getByRole('button', { name: 'Password' }).click();
+	const dialog = page.getByRole('dialog', { name: 'New password for anna' });
+	await expect(dialog.getByLabel(/^New password/)).toHaveAttribute('type', 'password');
+	await dialog.getByLabel(/^New password/).fill('second-password');
+	await dialog.getByLabel('Repeat new password').fill('other-password');
+	await dialog.getByRole('button', { name: 'Set password' }).click();
+	await expect(dialog.getByRole('alert')).toHaveText('The passwords do not match.');
+	await dialog.getByLabel('Repeat new password').fill('second-password');
+	await dialog.getByRole('button', { name: 'Set password' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText('Password of “anna” changed.')).toBeVisible();
+
 	await page.goto('/api/docs');
 	await expect(page.getByRole('heading', { name: /Folianto API/ })).toBeVisible();
 	expect(violations).toEqual([]);
