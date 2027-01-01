@@ -120,6 +120,8 @@ class Settings(BaseSettings):
     ldap_sync_groups: bool = True  # memberships of Folianto groups named like LDAP groups
     ldap_create_groups: bool = False  # create a Folianto group for every LDAP group of a user
     ldap_sync_interval_minutes: int = 15  # re-check LDAP users in the background; 0: off
+    # The re-check disables nobody if more users than this share seem to have lost access.
+    ldap_sync_max_disabled_percent: int = Field(default=50, ge=0, le=100)
 
     # MCP endpoint
     mcp_allowed_origins: list[str] = []

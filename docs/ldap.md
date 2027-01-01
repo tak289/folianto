@@ -81,6 +81,10 @@ The background worker re-checks all active LDAP users every
   **disabled** and their sessions end. Their personal access tokens stop working too.
   An administrator can enable the account again under Administration → Users, for example
   after a mistake in the directory; it is not enabled again by itself.
+- If several users, and more than half of all LDAP users, seem to have lost access at once,
+  **nobody is disabled** and the worker logs an error: a mistake in the directory or in the
+  settings is more likely. If it is right, raise `FOLIANTO_LDAP_SYNC_MAX_DISABLED_PERCENT` for a
+  while. Logging in needs the directory in any case.
 - If the directory is not available, nothing changes and the worker tries again next time.
 
 Without the worker's re-check, changes reach Folianto at the user's next login.
@@ -113,6 +117,7 @@ All settings go into `/etc/folianto/folianto.env` (or the environment). LDAP is 
 | `FOLIANTO_LDAP_SYNC_GROUPS` | `true` | manage memberships of groups named like LDAP groups |
 | `FOLIANTO_LDAP_CREATE_GROUPS` | `false` | create missing Folianto groups for a user's LDAP groups |
 | `FOLIANTO_LDAP_SYNC_INTERVAL_MINUTES` | `15` | how often the worker re-checks LDAP users; `0`: never |
+| `FOLIANTO_LDAP_SYNC_MAX_DISABLED_PERCENT` | `50` | the re-check disables nobody if a larger share of the LDAP users seems to have lost access (from three users on); `100`: no limit |
 
 The configuration file holds the service account's password: keep it readable only by root (the
 packages install it with mode `0600`; systemd reads it before dropping privileges). Folianto checks the settings at
