@@ -26,6 +26,14 @@ License: AGPL-3.0-or-later and Apache-2.0 and MIT
  On Debian systems, the full text of the Apache License, Version 2.0 can be found
  in /usr/share/common-licenses/Apache-2.0.
 
+Files: usr/share/folianto/static/pdfjs/*
+Copyright: 2012-@YEAR@ Mozilla Foundation (PDF.js)
+ The PDFium, OpenJPEG, qcms, QuickJS, Foxit, Liberation and Adobe CMap authors
+License: various
+ Decoders, character maps and fonts that PDF.js loads when a document needs them.
+ The license of each part is in the LICENSE files next to it under
+ usr/share/folianto/static/pdfjs/.
+
 Files: usr/share/folianto/static/swagger-ui/*
 Copyright: SmartBear Software Inc.
 License: Apache-2.0
