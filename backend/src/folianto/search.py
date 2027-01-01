@@ -71,15 +71,24 @@ _SEARCH_SQL = """
         ORDER BY rank DESC, p.document_id, p.number
         LIMIT :limit OFFSET :offset
     )
-    SELECT hits.document_id, hits.number, hits.rank,
-           ts_headline(CAST(hits.search_config AS regconfig), p.text,
-                       websearch_to_tsquery(CAST(hits.search_config AS regconfig), :query)
+    SELECT document_id, number, rank FROM hits ORDER BY rank DESC, document_id, number
+"""
+
+# Making snippets is slow (the text of the page is parsed again), so it is done only for the
+# pages that are shown.
+SNIPPETS_SQL = text(
+    """
+    SELECT p.document_id, p.number,
+           ts_headline(CAST(d.search_config AS regconfig), p.text,
+                       websearch_to_tsquery(CAST(d.search_config AS regconfig), :query)
                        || websearch_to_tsquery('simple', :query),
                        :headline_options) AS snippet
-    FROM hits
-    JOIN pages p ON p.document_id = hits.document_id AND p.number = hits.number
-    ORDER BY hits.rank DESC, hits.document_id, hits.number
-"""
+    FROM unnest(CAST(:document_ids AS integer[]), CAST(:numbers AS integer[]))
+         AS shown (document_id, number)
+    JOIN pages p ON p.document_id = shown.document_id AND p.number = shown.number
+    JOIN documents d ON d.id = p.document_id
+    """
+)
 
 
 def search_sql(configs: Sequence[str]) -> tuple[str, dict[str, str]]:
@@ -112,9 +121,11 @@ class SearchMode(StrEnum):
 
 
 # Reciprocal rank fusion: score = sum of 1 / (RRF_K + rank) over the full-text and semantic
-# rankings. Each ranking contributes at least CANDIDATES pages.
+# rankings. Each ranking contributes its best POOL pages, no matter which part of the result is
+# asked for: with a pool that grows from page to page, the order would change in between, and
+# hits would appear twice or never. Searches by words alone have no such limit.
 RRF_K = 60
-CANDIDATES = 100
+POOL = 200
 
 
 async def search_pages(
@@ -132,6 +143,30 @@ async def search_pages(
     ``document_id`` restricts the search to one document, ``language`` (ISO 639-1 code) to
     documents in that language.
     """
+    hits = await _ranked_pages(
+        db,
+        query,
+        library_ids,
+        limit=limit,
+        offset=offset,
+        document_id=document_id,
+        language=language,
+    )
+    log.debug("search", extra={"query": query, "hits": len(hits), "libraries": library_ids})
+    return await _with_snippets(db, query, hits)
+
+
+async def _ranked_pages(
+    db: AsyncSession,
+    query: str,
+    library_ids: list[int],
+    *,
+    limit: int,
+    offset: int = 0,
+    document_id: int | None = None,
+    language: str | None = None,
+) -> list[PageHit]:
+    """Like :func:`search_pages`, without the snippets."""
     if not query.strip() or not library_ids:
         return []
     configs = (await db.scalars(SEARCH_CONFIGS_SQL, {"library_ids": library_ids})).all()
@@ -142,24 +177,33 @@ async def search_pages(
             **config_parameters,
             "query": query,
             "library_ids": library_ids,
-            "headline_options": HEADLINE_OPTIONS,
             "limit": limit,
             "offset": offset,
             "document_id": document_id,
             "language": language,
         },
     )
-    hits = [
-        PageHit(
-            document_id=row.document_id,
-            page=row.number,
-            rank=float(row.rank),
-            snippet=tidy_snippet(row.snippet),
-        )
-        for row in rows
+    return [PageHit(row.document_id, row.number, float(row.rank), snippet="") for row in rows]
+
+
+async def _with_snippets(db: AsyncSession, query: str, hits: list[PageHit]) -> list[PageHit]:
+    """Add the text around the matched words to the hits that were found by their words."""
+    textual = [hit for hit in hits if hit.match != "semantic"]
+    if not textual:
+        return hits
+    rows = await db.execute(
+        SNIPPETS_SQL,
+        {
+            "query": query,
+            "headline_options": HEADLINE_OPTIONS,
+            "document_ids": [hit.document_id for hit in textual],
+            "numbers": [hit.page for hit in textual],
+        },
+    )
+    snippets = {(row.document_id, row.number): tidy_snippet(row.snippet) for row in rows}
+    return [
+        replace(hit, snippet=snippets.get((hit.document_id, hit.page), hit.snippet)) for hit in hits
     ]
-    log.debug("search", extra={"query": query, "hits": len(hits), "libraries": library_ids})
-    return hits
 
 
 def fuse(textual: list[PageHit], similar: list[semantic.SimilarPage]) -> list[PageHit]:
@@ -198,7 +242,7 @@ async def find_pages(
     Without a mode, both are combined when semantic search is configured (``embedder``) and
     full-text search is used otherwise. Raises SemanticSearchError if a semantic mode is
     requested but not available; a hybrid search falls back to full text if the embedding
-    service fails.
+    service fails. Modes with semantic search end after the best ``POOL`` pages of each ranking.
     """
     available = embedder is not None and await semantic.ready(db)
     if mode is None:
@@ -217,7 +261,6 @@ async def find_pages(
         raise SemanticSearchError("semantic search is not configured")
     if not query.strip() or not library_ids:
         return []
-    wanted = offset + limit
     try:
         [vector] = await embedder.embed([query])
     except SemanticSearchError:
@@ -235,19 +278,18 @@ async def find_pages(
         )
     if mode is SearchMode.SEMANTIC:
         similar = await semantic.similar_pages(
-            db, vector, library_ids, limit=wanted, document_id=document_id, language=language
+            db, vector, library_ids, limit=POOL, document_id=document_id, language=language
         )
         return [
             PageHit(p.document_id, p.page, p.similarity, p.snippet, "semantic")
-            for p in similar[offset:]
+            for p in similar[offset : offset + limit]
         ]
-    candidates = max(wanted, CANDIDATES)
-    textual = await search_pages(
-        db, query, library_ids, limit=candidates, document_id=document_id, language=language
+    textual = await _ranked_pages(
+        db, query, library_ids, limit=POOL, document_id=document_id, language=language
     )
     similar = await semantic.similar_pages(
-        db, vector, library_ids, limit=candidates, document_id=document_id, language=language
+        db, vector, library_ids, limit=POOL, document_id=document_id, language=language
     )
-    hits = fuse(textual, similar)[offset:wanted]
+    hits = fuse(textual, similar)[offset : offset + limit]
     log.debug("hybrid search", extra={"query": query, "hits": len(hits)})
-    return hits
+    return await _with_snippets(db, query, hits)
