@@ -9,21 +9,25 @@ listed. The outcome of the last attempt is kept in ``status.json`` next to the b
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import re
+import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import Enum
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto.config import Settings
-from folianto.models import AppState
+from folianto.models import AppState, Base
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +40,12 @@ PARTIAL = ".partial"
 STATUS_FILE = "status.json"
 # The job queue is not restored: its jobs belong to the moment of the backup.
 EXCLUDED_TABLE_DATA = "procrastinate_*"
+EMBEDDINGS_TABLE = "page_embeddings"  # created by folianto.semantic, not by a migration
+MAX_ERROR_CHARS = 4000
+COPY_BYTES = 256 * 1024
+# Lines of ``pg_restore --list``: "2; 3079 16389 EXTENSION - vector ".
+_ADMIN_ENTRY = re.compile(r"^\d+; \d+ \d+ (COMMENT - )?(EXTENSION|SCHEMA) ")
+_VECTOR_ENTRY = re.compile(r"^\d+; \d+ \d+ EXTENSION - vector ", re.MULTILINE)
 
 
 class BackupError(Exception):
@@ -204,22 +214,36 @@ def connection(settings: Settings) -> tuple[str, dict[str, str]]:
     return dsn, env
 
 
-async def run(args: list[str], env: dict[str, str]) -> None:
-    """Run a PostgreSQL client program; raise :class:`BackupError` if it fails."""
+async def _start(
+    args: list[str],
+    env: dict[str, str],
+    stdin: int = asyncio.subprocess.DEVNULL,
+    stdout: int = asyncio.subprocess.DEVNULL,
+) -> asyncio.subprocess.Process:
     try:
-        process = await asyncio.create_subprocess_exec(
-            *args,
-            env=env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
+        return await asyncio.create_subprocess_exec(
+            *args, env=env, stdin=stdin, stdout=stdout, stderr=asyncio.subprocess.PIPE
         )
     except OSError as error:
         raise BackupError(f"cannot run {args[0]}: {error.strerror or error}") from error
-    _, stderr = await process.communicate()
+
+
+def _message(program: str, returncode: int | None, stderr: bytes) -> str:
+    text = stderr.decode(errors="replace").strip()
+    return text[-MAX_ERROR_CHARS:] or f"{program} exited with {returncode}"
+
+
+async def run(args: list[str], env: dict[str, str], *, all_errors: bool = False) -> str:
+    """Run a PostgreSQL client program and return its output.
+
+    Raises :class:`BackupError` if it fails, with its last message or all of them.
+    """
+    process = await _start(args, env, stdout=asyncio.subprocess.PIPE)
+    stdout, stderr = await process.communicate()
     if process.returncode != 0:
-        message = stderr.decode(errors="replace").strip().splitlines()
-        raise BackupError(message[-1] if message else f"{args[0]} exited with {process.returncode}")
+        message = _message(args[0], process.returncode, stderr)
+        raise BackupError(message if all_errors else message.splitlines()[-1])
+    return stdout.decode(errors="replace")
 
 
 async def create_backup(settings: Settings, kind: Kind, now: datetime | None = None) -> Backup:
@@ -282,23 +306,140 @@ def delete_backup(directory: Path, name: str) -> None:
     log.info("backup deleted", extra={"backup": name})
 
 
+def clear_database_sql() -> str:
+    """SQL that drops everything Folianto created in the database, and nothing else.
+
+    ``pg_restore --clean`` only drops what the backup contains. Tables added since then (by a
+    newer version, or by switching on semantic search) would depend on those and stop it.
+    """
+    tables = [*Base.metadata.tables, EMBEDDINGS_TABLE, "alembic_version"]
+    types = sorted(
+        {
+            str(column.type.name)
+            for table in Base.metadata.tables.values()
+            for column in table.columns
+            if isinstance(column.type, Enum)
+        }
+    )
+    return f"""
+DO $folianto$
+DECLARE item record;
+BEGIN
+    FOR item IN
+        SELECT c.oid::regclass AS name FROM pg_class c
+        WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p')
+          AND (c.relname IN ({_sql_list(tables)}) OR c.relname LIKE 'procrastinate\\_%')
+    LOOP
+        EXECUTE format('DROP TABLE IF EXISTS %s CASCADE', item.name);
+    END LOOP;
+    FOR item IN
+        SELECT p.oid::regprocedure AS name FROM pg_proc p
+        WHERE p.pronamespace = current_schema()::regnamespace
+          AND p.proname LIKE 'procrastinate\\_%'
+    LOOP
+        EXECUTE format('DROP FUNCTION IF EXISTS %s CASCADE', item.name);
+    END LOOP;
+    FOR item IN
+        SELECT t.oid::regtype AS name FROM pg_type t
+        WHERE t.typnamespace = current_schema()::regnamespace AND t.typtype IN ('e', 'c')
+          AND (t.typname IN ({_sql_list(types)}) OR t.typname LIKE 'procrastinate\\_%')
+    LOOP
+        EXECUTE format('DROP TYPE IF EXISTS %s', item.name);
+    END LOOP;
+END
+$folianto$;
+"""  # noqa: S608 - only names from our own models
+
+
+def _sql_list(names: Iterable[str]) -> str:
+    return ", ".join(f"'{name}'" for name in names)
+
+
+def restore_list(contents: str) -> tuple[str, bool]:
+    """The entries of a backup (``pg_restore --list``) to restore, and whether it needs pgvector.
+
+    The extension and the schema usually belong to the database administrator, so Folianto's
+    user can neither drop nor create them. They are left as they are.
+    """
+    kept = [line for line in contents.splitlines() if not _ADMIN_ENTRY.match(line)]
+    return "\n".join(kept) + "\n", bool(_VECTOR_ENTRY.search(contents))
+
+
 async def restore_backup(settings: Settings, path: Path) -> None:
     """Replace the database contents with the backup in ``path``.
 
-    Objects in the backup are dropped and recreated in a single transaction, so a failed
-    restore leaves the database as it was. Stop the server and the worker first.
+    Folianto's tables are dropped and the backup is restored in a single transaction, so a
+    failed restore leaves the database as it was. Stop the server and the worker first.
     """
     dsn, env = connection(settings)
-    args = [
-        settings.pg_restore,
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-privileges",
-        "--single-transaction",
-        "--exit-on-error",
-        f"--dbname={dsn}",
-        str(path),
-    ]
-    await run(args, env)
+    contents = await run([settings.pg_restore, "--list", str(path)], env, all_errors=True)
+    entries, needs_vector = restore_list(contents)
+    start = "SET client_min_messages = warning;\nBEGIN;\n" + clear_database_sql()
+    if needs_vector:
+        start += "CREATE EXTENSION IF NOT EXISTS vector;\n"
+    with tempfile.NamedTemporaryFile("w", suffix=".list", encoding="utf-8") as selection:
+        selection.write(entries)
+        selection.flush()
+        dump = [
+            settings.pg_restore,
+            "--clean",
+            "--if-exists",
+            "--no-owner",
+            "--no-privileges",
+            f"--use-list={selection.name}",
+            "--file=-",
+            str(path),
+        ]
+        # psql is installed together with pg_restore.
+        psql = [
+            str(Path(settings.pg_restore).with_name("psql")),
+            "--no-psqlrc",
+            "--quiet",
+            "--set=ON_ERROR_STOP=1",
+            f"--dbname={dsn}",
+        ]
+        await _pipe(dump, psql, env, start, "COMMIT;\n")
     log.info("backup restored", extra={"backup": str(path)})
+
+
+async def _pipe(
+    source: list[str], target: list[str], env: dict[str, str], start: str, end: str
+) -> None:
+    """Send ``start``, the output of ``source`` and ``end`` to ``target``.
+
+    ``end`` is only sent if ``source`` succeeded: without the COMMIT in it, the database discards
+    an incomplete restore.
+    """
+    writer = await _start(target, env, stdin=asyncio.subprocess.PIPE)
+    try:
+        reader = await _start(source, env, stdout=asyncio.subprocess.PIPE)
+    except BackupError:
+        writer.kill()
+        await writer.wait()
+        raise
+    assert writer.stdin is not None and reader.stdout is not None  # noqa: S101 - pipes, see above
+    assert writer.stderr is not None and reader.stderr is not None  # noqa: S101
+    # Read the messages all the time, so that neither program waits for a full pipe.
+    reader_errors = asyncio.create_task(reader.stderr.read())
+    writer_errors = asyncio.create_task(writer.stderr.read())
+    stopped = False
+    try:
+        writer.stdin.write(start.encode())
+        while chunk := await reader.stdout.read(COPY_BYTES):
+            writer.stdin.write(chunk)
+            await writer.stdin.drain()
+    except (BrokenPipeError, ConnectionResetError):  # the target gave up; it says why below
+        stopped = True
+        reader.kill()
+    complete = await reader.wait() == 0 and not stopped
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        if complete:
+            writer.stdin.write(end.encode())
+            await writer.stdin.drain()
+        writer.stdin.close()
+        await writer.stdin.wait_closed()
+    await writer.wait()
+    if writer.returncode != 0:
+        raise BackupError(_message(target[0], writer.returncode, await writer_errors))
+    if not complete:
+        raise BackupError(_message(source[0], reader.returncode, await reader_errors))
