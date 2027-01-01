@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from folianto import accounts, mcp_server, tokens
+from folianto import accounts, documents, mcp_server, tokens
 from folianto.auth import Principal
 from folianto.models import Document, Group, User
 from tests.helpers import indexed_library
@@ -209,16 +209,35 @@ async def test_get_pages_text_is_capped(reader: User, db: AsyncSession) -> None:
         assert result["truncated"] is True
         assert result["pages"][0]["text"].endswith(" […]")
         assert len(result["pages"][0]["text"]) == 100 + len(" […]")
-        assert result["next_page"] is None
-        early = await call(
-            client, "get_pages_text", document_id=washer, from_page=1, to_page=2, max_chars=100
-        )
-        assert [p["page"] for p in early["pages"]] == [1, 2]
-        assert early["next_page"] is None
-        partial = await call(
-            client, "get_pages_text", document_id=washer, from_page=1, to_page=2, max_chars=101
-        )
-        assert partial["truncated"]
+        assert (result["next_page"], result["next_char"]) == (2, 100)
+
+
+@pytest.mark.parametrize("max_chars", [100, 107, 1000])
+async def test_get_pages_text_can_be_continued_without_gaps(
+    reader: User, db: AsyncSession, max_chars: int
+) -> None:
+    async with connect(reader) as client:
+        washer = await document_id(db, "washer.pdf")
+        texts = await documents.page_texts(db, washer, 1, 2)
+        read: dict[int, str] = {}
+        position = {"from_page": 1, "from_char": 0}
+        for _ in range(20):
+            result = await call(
+                client,
+                "get_pages_text",
+                document_id=washer,
+                to_page=2,
+                max_chars=max_chars,
+                **position,
+            )
+            for page in result["pages"]:
+                part = page["text"].removesuffix(" […]")
+                read[page["page"]] = read.get(page["page"], "") + part
+            if result["next_page"] is None:
+                break
+            assert result["truncated"]
+            position = {"from_page": result["next_page"], "from_char": result["next_char"]}
+        assert list(read.items()) == texts
 
 
 async def test_get_pages_text_errors(reader: User, db: AsyncSession) -> None:
