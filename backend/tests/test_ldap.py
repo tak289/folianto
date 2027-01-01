@@ -448,13 +448,12 @@ async def ldap_client(
 
 
 async def test_api_login_with_ldap(ldap_client: httpx.AsyncClient, admin: User) -> None:
-    info = (await ldap_client.get("/api/v1/info")).json()
-    assert info["ldap_enabled"] is True
     refused = await ldap_client.post(
         "/api/v1/session", json={"username": "carol", "password": "higher-further"}
     )
     assert refused.status_code == 401
     await login(ldap_client, "alice", "wonderland")
+    assert (await ldap_client.get("/api/v1/info")).json()["ldap_enabled"] is True
     me = (await ldap_client.get("/api/v1/session")).json()
     assert (me["username"], me["source"]) == ("alice", "ldap")
     change = await ldap_client.put(
@@ -493,8 +492,8 @@ async def test_api_login_when_the_directory_is_down(
         await login(http, "admin", ADMIN_PASSWORD)  # the local fallback still works
 
 
-async def test_api_info_without_ldap(client: httpx.AsyncClient) -> None:
-    assert (await client.get("/api/v1/info")).json()["ldap_enabled"] is False
+async def test_api_info_without_ldap(admin_client: httpx.AsyncClient) -> None:
+    assert (await admin_client.get("/api/v1/info")).json()["ldap_enabled"] is False
 
 
 async def test_without_a_ca_bundle(slapd: Slapd, monkeypatch: pytest.MonkeyPatch) -> None:

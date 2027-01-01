@@ -33,7 +33,9 @@ export interface paths {
 		};
 		/**
 		 * Info
-		 * @description Version and status, also for the about page. Contains no private data.
+		 * @description Versions and status, for the about page. Counts the documents the user may read.
+		 *
+		 *     Only for users who are logged in: versions help attackers to choose their tools.
 		 */
 		get: operations['info_api_v1_info_get'];
 		put?: never;
@@ -856,8 +858,6 @@ export interface components {
 			version: string;
 			/** Database */
 			database: string;
-			/** Setup Required */
-			setup_required: boolean;
 			/** Ldap Enabled */
 			ldap_enabled: boolean;
 			/** Oauth Enabled */
@@ -1064,9 +1064,13 @@ export interface operations {
 	info_api_v1_info_get: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header?: {
+				authorization?: string | null;
+			};
 			path?: never;
-			cookie?: never;
+			cookie?: {
+				folianto_session?: string | null;
+			};
 		};
 		requestBody?: never;
 		responses: {
@@ -1077,6 +1081,24 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['SystemInfo'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Problem'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

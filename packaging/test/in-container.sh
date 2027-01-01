@@ -94,8 +94,10 @@ until http_get http://127.0.0.1:8000/api/v1/health >/dev/null 2>&1; do
     sleep 1
 done
 ok "server started"
-http_get http://127.0.0.1:8000/api/v1/info | grep -q '"database":"PostgreSQL ' || fail "/api/v1/info"
-ok "GET /api/v1/info: $(http_get http://127.0.0.1:8000/api/v1/info)"
+http_get http://127.0.0.1:8000/api/v1/setup | grep -q '"setup_required":true' || fail "/api/v1/setup"
+ok "GET /api/v1/setup reads the database: $(http_get http://127.0.0.1:8000/api/v1/setup)"
+as_folianto folianto setup-code | grep -Eq '^([A-Z2-9]{4}-){2}[A-Z2-9]{4}$' || fail "folianto setup-code"
+ok "folianto setup-code prints the code for the setup wizard"
 http_get http://127.0.0.1:8000/ | grep -q '<title>Folianto</title>' || fail "web interface"
 ok "GET / serves the web interface"
 http_get http://127.0.0.1:8000/api/docs | grep -q '/swagger-ui/swagger-ui-bundle.js' || fail "/api/docs"

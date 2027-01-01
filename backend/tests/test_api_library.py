@@ -120,6 +120,9 @@ async def test_reader_sees_only_permitted_documents(
     part = await http.get(f"/api/v1/documents/{washer['id']}/file", headers={"Range": "bytes=0-4"})
     assert (part.status_code, part.content) == (206, b"%PDF-")
 
+    # The reader may read one of the two libraries; only its documents are counted.
+    assert (await http.get("/api/v1/info")).json()["documents"] == 1
+
     (tmp_path / "shared" / "washer.pdf").unlink()
     assert (await http.get(f"/api/v1/documents/{washer['id']}/file")).status_code == 404
 

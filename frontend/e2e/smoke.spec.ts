@@ -46,7 +46,12 @@ test('set up, index, search and open a document', async ({ page }) => {
 	await page.getByRole('link', { name: 'Waschmaschine WTX' }).click();
 	await expect(page).toHaveURL(/\/document/);
 	await expect(page.locator('canvas').first()).toBeVisible();
-	await expect(page.locator('.textLayer').getByText(/Trommel/).first()).toBeVisible();
+	await expect(
+		page
+			.locator('.textLayer')
+			.getByText(/Trommel/)
+			.first()
+	).toBeVisible();
 
 	await page.goto('/api/docs');
 	await expect(page.getByRole('heading', { name: /Folianto API/ })).toBeVisible();

@@ -25,7 +25,7 @@ def preset_setup_code(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("preset_setup_code")
 async def test_setup_flow(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/setup")).json() == {"setup_required": True}
-    assert (await client.get("/api/v1/info")).json()["setup_required"] is True
+    assert (await client.get("/api/v1/info")).status_code == 401
 
     response = await client.post(
         "/api/v1/setup",
@@ -204,8 +204,8 @@ async def test_admin_endpoints_need_admin(
     assert (await client.get("/api/v1/users")).status_code == 200
 
 
-async def test_info(client: httpx.AsyncClient) -> None:
-    info = (await client.get("/api/v1/info")).json()
+async def test_info(admin_client: httpx.AsyncClient) -> None:
+    info = (await admin_client.get("/api/v1/info")).json()
     assert info["database"].startswith("PostgreSQL ")
     assert (info["documents"], info["documents_pending"]) == (0, 0)
 
