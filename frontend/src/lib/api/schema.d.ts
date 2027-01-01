@@ -333,7 +333,7 @@ export interface paths {
 		};
 		/**
 		 * List Documents
-		 * @description Documents in the readable libraries, sorted by path.
+		 * @description Documents in the readable libraries, sorted by library and path.
 		 */
 		get: operations['list_documents_api_v1_documents_get'];
 		put?: never;
@@ -2129,6 +2129,10 @@ export interface operations {
 		parameters: {
 			query?: {
 				library_id?: number | null;
+				/** @description Only documents with this indexing status. */
+				status?: components['schemas']['DocumentStatus'] | null;
+				/** @description Only documents with this in the path, title or author. */
+				q?: string | null;
 				offset?: number;
 				limit?: number;
 			};
