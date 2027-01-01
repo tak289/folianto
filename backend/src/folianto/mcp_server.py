@@ -37,7 +37,7 @@ from folianto import __version__, documents, libraries, pdf, search, semantic
 from folianto.auth import AuthError, Principal, bearer_principal, bearer_token
 from folianto.config import Settings, get_settings
 from folianto.db import session_scope
-from folianto.models import Document, Library
+from folianto.models import Document, DocumentStatus, Library
 from folianto.oauth import OAuthUnavailableError, OAuthValidator
 from folianto.tokens import SCOPE_DOCUMENTS_READ
 
@@ -240,6 +240,8 @@ async def library_of(db: AsyncSession, document: Document) -> Library:
 
 
 async def document_outline(document: Document) -> list[pdf.OutlineEntry]:
+    if document.status is DocumentStatus.FAILED:
+        return []  # the file could not be read before; do not spend time on it again
     try:
         path = libraries.resolve_document_path(document.folder.path, document.relative_path)
         return await asyncio.to_thread(pdf.outline, path, OUTLINE_LIMIT + 1)

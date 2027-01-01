@@ -61,6 +61,20 @@ such a proxy share one address, so the limit per address is not applied to them.
 Use `["*"]` only when nothing but the proxy can reach Folianto **and** the proxy replaces
 `X-Forwarded-For` instead of adding to it; otherwise clients can make up their address.
 
+## Damaged and malicious PDF files
+
+Every PDF file is read by a separate, short-lived process, so a file that is broken or made to do
+harm cannot stop the server or the worker:
+
+- The process is stopped after `FOLIANTO_PDF_TIMEOUT_SECONDS` (300) when it reads the text, after
+  `FOLIANTO_OCR_TIMEOUT_MINUTES` (60) for OCR, and after 20 seconds for a thumbnail or a table of
+  contents.
+- It may use `FOLIANTO_PDF_MEMORY_MB` (2048) of memory; `0` removes the limit.
+- It does not get Folianto's settings, such as the database password.
+
+A document that runs into a limit is marked as failed, with the reason. Raise the limits if that
+happens to good documents.
+
 ## Ending access
 
 - **Changing or resetting a password** ends all sessions of the user and, unless you untick it,

@@ -213,6 +213,15 @@ Tesseract languages, joined with "+"; each needs its language data installed. De
 Resolution at which pages are rendered for OCR. Default:
 .IR 300 .
 .TP
+.B FOLIANTO_OCR_TIMEOUT_MINUTES
+Time limit for the OCR of one document. Default:
+.IR 60 .
+.TP
+.BR FOLIANTO_PDF_TIMEOUT_SECONDS ", " FOLIANTO_PDF_MEMORY_MB
+Limits for reading one PDF file, which happens in a separate process. A memory limit of 0 means
+none. Default:
+.IR 300 " and " 2048 .
+.TP
 .B FOLIANTO_EMBEDDING_URL
 OpenAI-compatible embeddings endpoint, e.g.
 .IR http://localhost:11434/v1

@@ -129,6 +129,8 @@ Settings are environment variables, or lines in `.env` in the working directory 
 | `FOLIANTO_SCAN_INTERVAL_MINUTES` | `60` | rescan interval of the worker (at most hourly) |
 | `FOLIANTO_OCR_ENABLED` | `true` | OCR of scans with Tesseract, if installed |
 | `FOLIANTO_OCR_LANGUAGES` | `deu+eng` | Tesseract languages (language data must be installed) |
+| `FOLIANTO_OCR_TIMEOUT_MINUTES` | `60` | time limit for the OCR of one document |
+| `FOLIANTO_PDF_TIMEOUT_SECONDS`, `FOLIANTO_PDF_MEMORY_MB` | `300`, `2048` | limits for reading one PDF file, see [docs/security.md](docs/security.md) |
 | `FOLIANTO_EMBEDDING_URL` | – | OpenAI-compatible embeddings endpoint; turns on semantic search |
 | `FOLIANTO_EMBEDDING_MODEL`, `FOLIANTO_EMBEDDING_API_KEY` | `bge-m3`, – | embedding model and optional key |
 | `FOLIANTO_LOG_LEVEL`, `FOLIANTO_LOG_FORMAT` | `INFO`, `text` | logging; `json` for log collectors |
