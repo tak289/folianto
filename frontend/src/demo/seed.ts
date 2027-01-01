@@ -5,7 +5,7 @@ export const DEMO_PASSWORD = 'folianto-demo';
 export const GROUPS = [
 	{ name: 'family', description: 'May read the household documents' },
 	{ name: 'readers', description: 'May read literature and history' },
-	{ name: 'students', description: 'May read the scientific documents' }
+	{ name: 'students', description: 'May read science and philosophy' }
 ];
 
 export interface SeedUser {
@@ -37,7 +37,14 @@ export const USERS: SeedUser[] = [
 		display_name: 'Ben',
 		is_admin: false,
 		groups: ['students'],
-		hint: 'science and special cases'
+		hint: 'science, philosophy and special cases'
+	},
+	{
+		username: 'clara',
+		display_name: 'Clara',
+		is_admin: false,
+		groups: ['family', 'students'],
+		hint: 'household, science, philosophy and special cases'
 	},
 	{
 		username: 'guest',
@@ -51,7 +58,7 @@ export const USERS: SeedUser[] = [
 export const LIBRARIES = [
 	{
 		name: 'Law and history',
-		description: 'Declarations, constitutions and speeches',
+		description: 'Declarations, constitutions and books on the state',
 		folders: ['/srv/documents/history'],
 		groups: ['readers']
 	},
@@ -68,8 +75,14 @@ export const LIBRARIES = [
 		groups: ['students']
 	},
 	{
+		name: 'Philosophy',
+		description: 'From Plato to Nietzsche, in English and German',
+		folders: ['/srv/documents/philosophy'],
+		groups: ['students']
+	},
+	{
 		name: 'Household',
-		description: 'Manuals, invoices, recipes and music',
+		description: 'Cookbooks, manuals, invoices and music',
 		folders: ['/srv/documents/household'],
 		groups: ['family']
 	},

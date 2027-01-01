@@ -6,7 +6,8 @@
 |---|---|
 | `admin` | everything, and manages users, groups and libraries |
 | `anna` | household, literature, law and history |
-| `ben` | science and special cases |
+| `ben` | science, philosophy and special cases |
+| `clara` | household, science, philosophy and special cases |
 | `guest` | literature, law and history |
 
 The password of all of them is `folianto-demo`.
@@ -15,8 +16,8 @@ Every visitor has their own demo. It runs completely in your browser, with an SQ
 what you change is stored only there, stays when you come back, and nobody else sees it. **Reset
 the demo** in the corner of the page starts again. A new version of the demo also starts again.
 
-The documents are public domain texts, from the Magna Carta to Einstein, and made-up ones, such as
-a manual and an invoice. Each looks different, and some are difficult on purpose: a scan, a book of
+The documents are public domain texts in English and German, from Plato to Einstein, and made-up
+ones, such as a manual and an invoice. Every library has several books. Each looks different, and some are difficult on purpose: a scan, a book of
 several hundred pages, a form, a damaged file. Their sources are listed in
 [demo/SOURCES.md](https://github.com/tak289/folianto/blob/main/demo/SOURCES.md).
 

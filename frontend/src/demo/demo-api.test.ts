@@ -28,7 +28,9 @@ beforeAll(async () => {
 		('/srv/documents/household/bill.pdf', 30, '2026-01-01T00:00:00Z', 'indexed', 1, 'bill',
 			NULL, NULL, 'en', NULL),
 		('/srv/documents/special/broken.pdf', 5, '2026-01-01T00:00:00Z', 'failed', NULL, 'broken',
-			NULL, NULL, NULL, 'not a PDF');
+			NULL, NULL, NULL, 'not a PDF'),
+		('/srv/documents/philosophy/apology.pdf', 5, '2026-01-01T00:00:00Z', 'indexed', 1, 'apology',
+			NULL, NULL, 'en', NULL);
 		INSERT INTO pages (file_id, number, text) VALUES
 			(1, 1, 'Four score and seven years ago'), (1, 2, 'a new nation, conceived in liberty'),
 			(2, 1, 'Die Häuser der Nation'), (3, 1, 'The nation of light'), (4, 1, 'Pay this');
@@ -149,8 +151,8 @@ describe('reading', () => {
 		expect((await list({ status: 'failed' })).items[0]).toMatchObject({ error: 'not a PDF' });
 		expect((await list({ q: 'LINCOLN' })).items[0].title).toBe('Speech');
 		expect((await list({ q: 'srv' })).total).toBe(0);
-		const page = await list({ limit: 2, offset: 4 });
-		expect([page.items.length, page.total]).toEqual([1, 5]);
+		const page = await list({ limit: 2, offset: 5 });
+		expect([page.items.length, page.total]).toEqual([1, 6]);
 	});
 
 	test('searches forms of words, phrases and languages', async () => {
@@ -239,7 +241,7 @@ describe('administration', () => {
 				body: { name, folders, group_ids, description: '' }
 			});
 		const { data: all } = await create('All', ['/srv/documents/']);
-		expect(all).toMatchObject({ document_count: 5, folders: [{ path: '/srv/documents' }] });
+		expect(all).toMatchObject({ document_count: 6, folders: [{ path: '/srv/documents' }] });
 		const paths = (await api.GET('/api/v1/documents', {
 			params: { query: { library_id: all!.id } }
 		}))!.data!.items.map((item) => item.path);
