@@ -24,6 +24,8 @@ OCR_QUEUE = "ocr"
 QUEUES = ("scan", "index", "embed", "backup", "sync")  # everything else
 # Short or urgent jobs overtake the indexing of a large new library.
 PRIORITY = 10
+KEEP_FINISHED_HOURS = 24
+KEEP_FAILED_HOURS = 30 * 24
 
 app = procrastinate.App(
     connector=procrastinate.PsycopgConnector(conninfo=get_settings().libpq_dsn),
@@ -172,6 +174,20 @@ async def scan_all(timestamp: int) -> None:
         await defer_ocr(document_id)
     for document_id in to_embed:
         await defer_embedding(document_id)
+
+
+@app.periodic(cron="17 3 * * *", periodic_id="remove_old_jobs")
+@app.task(name="folianto.remove_old_jobs", queue="scan", priority=PRIORITY)
+async def remove_old_jobs(timestamp: int) -> None:
+    """Delete finished jobs every day; the queue would otherwise only ever grow. Failed ones
+    stay longer, for those who look into a problem."""
+    await app.job_manager.delete_old_jobs(nb_hours=KEEP_FINISHED_HOURS)
+    await app.job_manager.delete_old_jobs(
+        nb_hours=KEEP_FAILED_HOURS,
+        include_failed=True,
+        include_cancelled=True,
+        include_aborted=True,
+    )
 
 
 async def defer_scan(
