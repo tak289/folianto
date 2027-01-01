@@ -109,6 +109,18 @@ async def test_reader_sees_only_permitted_documents(
     assert washer["metadata_title"] == "Waschmaschine"
     assert (await http.get(f"/api/v1/documents?library_id={shared['id'] + 1}")).json()["total"] == 0
 
+    for filters, found in (
+        ({"status": "indexed"}, 1),
+        ({"status": "failed"}, 0),
+        ({"q": "WASHER"}, 1),
+        ({"q": " maschine "}, 1),
+        ({"q": "wasch", "status": "indexed"}, 1),
+        ({"q": "coffee"}, 0),
+        ({"q": "%"}, 0),
+    ):
+        response = await http.get("/api/v1/documents", params=filters)
+        assert response.json()["total"] == found, filters
+
     hits = (await http.get("/api/v1/search", params={"q": "Waschmaschine"})).json()["hits"]
     assert [(h["document"]["id"], h["page"]) for h in hits] == [(washer["id"], 2)]
     assert (await http.get("/api/v1/search", params={"q": "coffee"})).json()["hits"] == []

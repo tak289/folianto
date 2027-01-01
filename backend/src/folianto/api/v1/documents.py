@@ -2,15 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import status as http_status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import documents, libraries, thumbnails
 from folianto.api.v1.deps import CurrentUser, Db
 from folianto.api.v1.schemas import DocumentOut, DocumentPage, problems
-from folianto.models import Document, Library, LibraryFolder, User
+from folianto.models import Document, DocumentStatus, Library, LibraryFolder, User
 
 router = APIRouter(tags=["documents"])
 
@@ -48,7 +49,7 @@ async def readable_document(db: AsyncSession, user: User, document_id: int) -> D
     """The document if the user may read it; 404 otherwise (its existence is not revealed)."""
     document = await documents.readable_document(db, user, document_id)
     if document is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "document not found")
     return document
 
 
@@ -57,10 +58,17 @@ async def list_documents(
     user: CurrentUser,
     db: Db,
     library_id: int | None = None,
+    status: Annotated[
+        DocumentStatus | None, Query(description="Only documents with this indexing status.")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="Only documents with this in the path, title or author."),
+    ] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> DocumentPage:
-    """Documents in the readable libraries, sorted by path."""
+    """Documents in the readable libraries, sorted by library and path."""
     ids = await libraries.readable_library_ids(db, user)
     if library_id is not None:
         ids = [i for i in ids if i == library_id]
@@ -70,6 +78,11 @@ async def list_documents(
         .join(Library, Library.id == LibraryFolder.library_id)
         .where(Library.id.in_(ids))
     )
+    if status is not None:
+        query = query.where(Document.status == status)
+    if q and q.strip():
+        columns = (Document.relative_path, Document.metadata_title, Document.author)
+        query = query.where(or_(*(c.icontains(q.strip(), autoescape=True) for c in columns)))
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = await db.execute(
         query.order_by(Library.name, Document.relative_path).offset(offset).limit(limit)
@@ -94,9 +107,9 @@ async def get_document_file(document_id: int, user: CurrentUser, db: Db) -> File
     try:
         path = libraries.resolve_document_path(document.folder.path, document.relative_path)
     except libraries.LibraryError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found") from error
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "document not found") from error
     if not path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "file no longer exists")
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "file no longer exists")
     return FileResponse(
         path,
         media_type="application/pdf",
@@ -124,10 +137,10 @@ async def get_document_thumbnail(
     document = await readable_document(db, user, document_id)
     image = await thumbnails.thumbnail(db, document)
     if image is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no thumbnail")
+        raise HTTPException(http_status.HTTP_404_NOT_FOUND, "no thumbnail")
     await db.commit()
     etag = f'"{image.sha256 or image.document_id}"'
     headers = {"ETag": etag, "Cache-Control": "private, max-age=86400"}
     if if_none_match == etag:
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        return Response(status_code=http_status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(image.image, media_type="image/jpeg", headers=headers)
