@@ -69,12 +69,28 @@ export function loggingMiddleware(now: () => number = () => performance.now()): 
 	};
 }
 
+/**
+ * Called when the server no longer accepts the session, for example because it has expired.
+ * Set by the session module, which knows whether somebody was logged in.
+ */
+let onSessionLost: () => void = () => {};
+
+export function whenSessionIsLost(handler: () => void): void {
+	onSessionLost = handler;
+}
+
+const sessionMiddleware: Middleware = {
+	onResponse({ response }) {
+		if (response.status === 401) onSessionLost();
+	}
+};
+
 export function createApi(
 	baseUrl: string = globalThis.location?.origin ?? '',
 	fetcher?: typeof fetch
 ): Client<paths> {
 	const client = createClient<paths>({ baseUrl, fetch: fetcher });
-	client.use(loggingMiddleware());
+	client.use(loggingMiddleware(), sessionMiddleware);
 	return client;
 }
 

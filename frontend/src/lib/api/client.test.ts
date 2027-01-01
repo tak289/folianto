@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearEntries, recentEntries, setDebug } from '#lib/logger.ts';
-import { ApiError, call, createApi, fileUrl, loggingMiddleware } from './client';
+import { ApiError, call, createApi, fileUrl, loggingMiddleware, whenSessionIsLost } from './client';
 
 function json(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -29,6 +29,19 @@ describe('api client', () => {
 			'→ GET /api/v1/setup',
 			expect.stringMatching(/^← GET \/api\/v1\/setup 200 \(\d+ ms\)$/)
 		]);
+	});
+
+	it('tells when the session is no longer accepted', async () => {
+		const lost = vi.fn();
+		whenSessionIsLost(lost);
+		const answer = (status: number) =>
+			createApi('http://folianto.test', async () => json({}, status));
+		await answer(200).GET('/api/v1/setup');
+		await answer(403).GET('/api/v1/setup');
+		expect(lost).not.toHaveBeenCalled();
+		await answer(401).GET('/api/v1/setup');
+		expect(lost).toHaveBeenCalledOnce();
+		whenSessionIsLost(() => {});
 	});
 
 	it('throws the server explanation', async () => {
