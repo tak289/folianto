@@ -1,4 +1,6 @@
 import ipaddress
+import logging
+import ssl
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -93,3 +95,58 @@ def test_state_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
 def test_self_signed_excludes_configured_files() -> None:
     with pytest.raises(ValueError, match="either"):
         Settings(tls_self_signed=True, tls_cert=Path("c"), tls_key=Path("k"))
+
+
+def served(context: ssl.SSLContext) -> x509.Certificate:
+    """The certificate that a client gets from a server with this context."""
+    client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client_context.check_hostname = False
+    client_context.verify_mode = ssl.CERT_NONE
+    to_server, to_client = ssl.MemoryBIO(), ssl.MemoryBIO()
+    client = client_context.wrap_bio(to_client, to_server)
+    server = context.wrap_bio(to_server, to_client, server_side=True)
+    for side in (client, server, client, server):
+        try:
+            side.do_handshake()
+        except ssl.SSLWantReadError:
+            continue
+    certificate = client.getpeercert(binary_form=True)
+    assert certificate is not None
+    return x509.load_der_x509_certificate(certificate)
+
+
+def test_a_running_server_renews_its_certificate(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="folianto.tls")
+    settings = Settings(tls_self_signed=True, tls_dir=tmp_path, tls_hostnames=["localhost"])
+    pair = tls.ensure_certificate(tmp_path, ["localhost"], now=NOW)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pair.cert, pair.key)
+    first = served(context)
+    updater = tls.CertificateUpdater(settings, pair.cert, pair.key)
+    assert not updater.update(context, NOW + timedelta(days=300))
+    assert updater.update(context, NOW + timedelta(days=340))
+    assert served(context) == load(pair.cert) != first
+    assert "loaded a new certificate" in caplog.text
+    assert not updater.update(context, NOW + timedelta(days=341))
+
+
+def test_new_certificate_files_are_loaded_when_they_fit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pair = tls.ensure_certificate(tmp_path / "used", ["localhost"], now=NOW)
+    new = tls.ensure_certificate(tmp_path / "new", ["example.org"], now=NOW)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pair.cert, pair.key)
+    first = served(context)
+    settings = Settings(tls_cert=pair.cert, tls_key=pair.key)
+    updater = tls.CertificateUpdater(settings, pair.cert, pair.key)
+
+    pair.cert.write_bytes(new.cert.read_bytes())  # the key is still the old one
+    assert not updater.update(context)
+    assert "still using the old one" in caplog.text
+    assert served(context) == first
+    pair.key.write_bytes(new.key.read_bytes())
+    assert updater.update(context)
+    assert names(served(context)) == ["example.org"]

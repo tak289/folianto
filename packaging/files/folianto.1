@@ -98,20 +98,22 @@ Port to listen on. Default:
 .IR 8000 .
 .TP
 .BR FOLIANTO_TLS_CERT ", " FOLIANTO_TLS_KEY
-PEM certificate (chain) and private key for HTTPS. Set both or neither.
+PEM certificate (chain) and private key for HTTPS. Set both or neither. The server looks for new
+files every hour and loads them without a restart.
 .TP
 .B FOLIANTO_TLS_SELF_SIGNED
 Serve HTTPS with a self-signed certificate that Folianto creates on first start, keeps in
 .I /var/lib/folianto/tls
 (or
 .BR FOLIANTO_TLS_DIR )
-and renews 30 days before it expires or when the host names change. The SHA-256 fingerprint
-is logged at start, to compare with the one the browser shows. Default:
+and renews 30 days before it expires, or at start when the host names have changed. The
+SHA-256 fingerprint is logged at start, to compare with the one the browser shows. Default:
 .IR false .
 .TP
 .B FOLIANTO_TLS_HOSTNAMES
 Names and addresses in the self-signed certificate, as a JSON list. Default: the host name,
-the fully qualified host name and the loopback addresses.
+the fully qualified host name and the loopback addresses. Better set the names that the browsers
+use: otherwise the certificate changes, and has to be accepted again, whenever the host name does.
 .TP
 .B FOLIANTO_STATIC_DIR
 Directory with the web interface. Default:

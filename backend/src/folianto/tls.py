@@ -2,14 +2,16 @@
 
 With ``FOLIANTO_TLS_SELF_SIGNED=true`` the server creates a key and a certificate for its host
 names on first start, keeps them in the state directory and renews the certificate when it is
-about to expire or the host names change. Browsers warn about self-signed certificates; the
-SHA-256 fingerprint is logged so that users can compare it.
+about to expire (also while the server runs) or, at start, when the host names have changed.
+Browsers warn about self-signed certificates; the SHA-256 fingerprint is logged so that users can
+compare it.
 """
 
 import ipaddress
 import logging
 import os
 import socket
+import ssl
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -124,3 +126,38 @@ def self_signed(settings: Settings) -> CertificatePair:
         "serving HTTPS with a self-signed certificate, SHA-256 fingerprint %s", pair.fingerprint
     )
     return pair
+
+
+class CertificateUpdater:
+    """Renews the self-signed certificate of a running server when it is about to expire, and
+    loads new certificate files. New connections then get the new certificate; no restart."""
+
+    def __init__(self, settings: Settings, cert: Path, key: Path) -> None:
+        self.cert = cert
+        self.key = key
+        self._directory = certificate_dir(settings) if settings.tls_self_signed else None
+        # Asked only once: the name of the machine can depend on a DNS server being reachable.
+        self._hostnames = settings.tls_hostnames or default_hostnames()
+        self._loaded = self._state()
+
+    def _state(self) -> tuple[int, int]:
+        return self.cert.stat().st_mtime_ns, self.key.stat().st_mtime_ns
+
+    def update(self, context: ssl.SSLContext, now: datetime | None = None) -> bool:
+        """Renew the certificate if it is time, and load it into ``context`` if it changed."""
+        try:
+            if self._directory is not None:
+                ensure_certificate(self._directory, self._hostnames, now)
+            state = self._state()
+            if state == self._loaded:
+                return False
+            # Try the files first: a certificate without its key would break the running server.
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(self.cert, self.key)
+            context.load_cert_chain(self.cert, self.key)
+        except OSError as error:  # also ssl.SSLError; tried again at the next check
+            log.error("cannot load the new certificate, still using the old one: %s", error)
+            return False
+        self._loaded = state
+        cert = x509.load_pem_x509_certificate(self.cert.read_bytes())
+        log.info("loaded a new certificate, SHA-256 fingerprint %s", _fingerprint(cert))
+        return True
