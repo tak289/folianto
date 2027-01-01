@@ -178,7 +178,8 @@ the database does not help when that disk fails.
 
 ### Restoring a backup
 
-`folianto restore` replaces the contents of the database with a backup, in one transaction.
+`folianto restore` replaces the contents of the database with a backup, in one transaction: if
+it fails, the database stays as it was. It needs `psql`, which is installed with `pg_restore`.
 Stop the server and the worker first:
 
 ```sh
@@ -195,3 +196,7 @@ sudo systemctl start folianto.service folianto-worker.service
 
 A bare file name refers to the backup directory; a path can point anywhere. The server runs
 the database migrations at start, so a backup of an older version is brought up to date.
+
+Tables of other programs in the same database are kept. A backup made with semantic search needs
+the extension pgvector: if Folianto's database user may not create extensions, create it as an
+administrator before restoring into a new database (`CREATE EXTENSION vector`).

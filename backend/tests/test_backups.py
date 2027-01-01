@@ -1,18 +1,24 @@
+import asyncio
 import json
 import logging
+import os
 import re
 import shutil
 import stat
 import subprocess
 import sys
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from alembic import command
+from sqlalchemy import make_url, select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from folianto import backups
+from folianto.cli import alembic_config
 from folianto.config import Settings
 from folianto.models import AppState, Group
 
@@ -246,24 +252,82 @@ def test_delete_backup(tmp_path: Path) -> None:
         backups.delete_backup(tmp_path, "folianto-20270101T000000Z-manual.dump")
 
 
-async def test_restore_backup(tmp_path: Path) -> None:
-    settings = Settings(
+CONTENTS = """;
+; Archive created at 2027-01-01 02:30:00 UTC
+;
+5; 2615 2200 SCHEMA - public folianto
+2; 3079 16389 EXTENSION - vector 
+3801; 0 0 COMMENT - EXTENSION vector 
+220; 1259 16725 TABLE public groups folianto
+"""  # noqa: W291 - as pg_restore prints it
+RESTORE_OK = (
+    "if '--list' in sys.argv:\n"
+    f"    sys.stdout.write({CONTENTS!r})\n"
+    "else:\n"
+    "    listed = next(a for a in sys.argv if a.startswith('--use-list='))[11:]\n"
+    "    sys.stdout.write('-- ' + open(listed).read().replace('\\n', '|') + '\\n')\n"
+)
+PSQL_OK = "open(sys.argv[0] + '.sql', 'w').write(sys.stdin.read())\n"
+
+
+def restore_settings(tmp_path: Path, pg_restore: str, psql: str) -> Settings:
+    fake_program(tmp_path, "psql", psql)
+    return Settings(
         database_url="postgresql+psycopg://u:pw@db/lib",
-        pg_restore=fake_program(tmp_path, "pg_restore", ""),
+        pg_restore=fake_program(tmp_path, "pg_restore", pg_restore),
     )
-    await backups.restore_backup(settings, tmp_path / "x.dump")
-    call = recorded(tmp_path, "pg_restore")
-    assert call["password"] == "pw"
-    assert call["args"] == [
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-privileges",
-        "--single-transaction",
-        "--exit-on-error",
+
+
+async def test_restore_backup(tmp_path: Path) -> None:
+    await backups.restore_backup(
+        restore_settings(tmp_path, RESTORE_OK, PSQL_OK), tmp_path / "x.dump"
+    )
+    psql = recorded(tmp_path, "psql")
+    assert psql["password"] == "pw"
+    assert psql["args"] == [
+        "--no-psqlrc",
+        "--quiet",
+        "--set=ON_ERROR_STOP=1",
         "--dbname=postgresql://u@db/lib",
-        str(tmp_path / "x.dump"),
     ]
+    sql = (tmp_path / "psql.sql").read_text()
+    assert sql.index("BEGIN;") < sql.index("DROP TABLE") < sql.index("CREATE EXTENSION IF NOT")
+    assert sql.endswith("COMMIT;\n")
+    assert "TABLE public groups" in sql
+    assert "EXTENSION - vector" not in sql
+    assert "SCHEMA - public" not in sql
+
+
+def test_restore_list_without_pgvector() -> None:
+    entries = "220; 1259 16725 TABLE public groups folianto\n"
+    assert backups.restore_list(entries) == (entries, False)
+
+
+async def test_incomplete_restore_is_not_committed(tmp_path: Path) -> None:
+    broken = RESTORE_OK + "    sys.stderr.write('one\\ntwo\\n')\n    sys.exit(1)\n"
+    with pytest.raises(backups.BackupError, match=r"^one\ntwo$"):
+        await backups.restore_backup(
+            restore_settings(tmp_path, broken, PSQL_OK), tmp_path / "x.dump"
+        )
+    assert "COMMIT" not in (tmp_path / "psql.sql").read_text()
+
+
+async def test_restore_reports_all_messages_of_psql(tmp_path: Path) -> None:
+    endless = RESTORE_OK + "    while True: sys.stdout.write('-- data\\n' * 10000)\n"
+    failing = "sys.stderr.write('ERROR: cause\\nDETAIL: more\\n')\nsys.exit(3)\n"
+    with pytest.raises(backups.BackupError, match=r"^ERROR: cause\nDETAIL: more$"):
+        await backups.restore_backup(
+            restore_settings(tmp_path, endless, failing), tmp_path / "x.dump"
+        )
+
+
+async def test_restore_with_missing_programs(tmp_path: Path) -> None:
+    settings = restore_settings(tmp_path, RESTORE_OK, PSQL_OK)
+    (tmp_path / "psql").unlink()
+    with pytest.raises(backups.BackupError, match=r"cannot run .*psql"):
+        await backups.restore_backup(settings, tmp_path / "x.dump")
+    with pytest.raises(backups.BackupError, match="cannot run nothing"):
+        await backups._pipe(["nothing"], ["cat"], dict(os.environ), "", "")
 
 
 def client_major_version(program: str) -> int | None:
@@ -275,14 +339,25 @@ def client_major_version(program: str) -> int | None:
     return int(match[1]) if match else None
 
 
-async def test_backup_and_restore_round_trip(
-    db: AsyncSession, database_url: str, tmp_path: Path
-) -> None:
-    """With the real PostgreSQL client programs against the test database."""
+async def require_client_programs(db: AsyncSession) -> None:
     server = int(str(await db.scalar(text("SHOW server_version_num")))) // 10000
     client = client_major_version("pg_dump")
     if client is None or client < server or client_major_version("pg_restore") is None:
         pytest.skip(f"needs pg_dump and pg_restore of PostgreSQL {server} or newer")
+
+
+async def group_names(db: AsyncSession) -> list[str]:
+    db.expire_all()
+    names = list((await db.scalars(select(Group.name))).all())
+    await db.rollback()  # do not hold locks
+    return names
+
+
+async def test_backup_and_restore_round_trip(
+    db: AsyncSession, database_url: str, tmp_path: Path
+) -> None:
+    """With the real PostgreSQL client programs against the test database."""
+    await require_client_programs(db)
     db.add(Group(name="before", description=""))
     await db.commit()
     settings = Settings(database_url=database_url, backup_dir=tmp_path)
@@ -292,8 +367,124 @@ async def test_backup_and_restore_round_trip(
     await db.commit()
 
     await backups.restore_backup(settings, tmp_path / backup.name)
-    db.expire_all()
-    assert list((await db.scalars(select(Group.name))).all()) == ["before"]
+    assert await group_names(db) == ["before"]
+
+
+@pytest.fixture
+async def scratch_settings(
+    db: AsyncSession, database_url: str, tmp_path: Path
+) -> AsyncIterator[Settings]:
+    """A separate empty database, for tests that change the schema."""
+    await require_client_programs(db)
+    url = make_url(database_url)
+    name = f"{url.database}_restore"
+    engine = create_async_engine(database_url, isolation_level="AUTOCOMMIT")
+    async with engine.connect() as connection:
+        await connection.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+        await connection.execute(text(f'CREATE DATABASE "{name}"'))
+    yield Settings(
+        database_url=url.set(database=name).render_as_string(hide_password=False),
+        backup_dir=tmp_path,
+    )
+    async with engine.connect() as connection:
+        await connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    await engine.dispose()
+
+
+async def execute(settings: Settings, *statements: str) -> list[object]:
+    """Run SQL in its own connection; returns the first column of the last result."""
+    engine = create_async_engine(settings.database_url)
+    try:
+        async with engine.begin() as connection:
+            for statement in statements:
+                result = await connection.execute(text(statement))
+            return list(result.scalars()) if result.returns_rows else []
+    finally:
+        await engine.dispose()
+
+
+async def migrate(settings: Settings, revision: str) -> None:
+    await asyncio.to_thread(command.upgrade, alembic_config(settings), revision)
+
+
+async def test_restore_a_backup_of_an_older_version(scratch_settings: Settings) -> None:
+    """Tables that the backup does not know depend on tables it replaces."""
+    settings = scratch_settings
+    await migrate(settings, "0004")
+    await execute(
+        settings,
+        "INSERT INTO groups (name, description) VALUES ('before', '')",
+        "CREATE TABLE of_another_program (id integer)",
+    )
+    backup = await backups.create_backup(settings, "manual")
+    await migrate(settings, "head")
+    await execute(settings, "DELETE FROM groups")
+
+    await backups.restore_backup(settings, settings.backup_dir / backup.name)
+    assert await execute(settings, "SELECT name FROM groups") == ["before"]
+    assert await execute(settings, "SELECT to_regclass('thumbnails') IS NULL") == [True]
+    await migrate(settings, "head")
+    assert await execute(settings, "SELECT to_regclass('thumbnails') IS NULL") == [False]
+
+
+async def test_restore_keeps_tables_of_other_programs(scratch_settings: Settings) -> None:
+    settings = scratch_settings
+    await migrate(settings, "head")
+    backup = await backups.create_backup(settings, "manual")
+    await execute(
+        settings,
+        "CREATE TABLE of_another_program (id integer)",
+        "INSERT INTO of_another_program VALUES (7)",
+    )
+    await backups.restore_backup(settings, settings.backup_dir / backup.name)
+    assert await execute(settings, "SELECT id FROM of_another_program") == [7]
+
+
+EMBEDDINGS = (
+    "CREATE TABLE page_embeddings (document_id integer NOT NULL, number integer NOT NULL, "
+    "embedding vector(3), FOREIGN KEY (document_id, number) "
+    "REFERENCES pages (document_id, number) ON DELETE CASCADE)"
+)
+
+
+async def test_restore_with_semantic_search(scratch_settings: Settings) -> None:
+    """Switched on after the backup, then part of the backup, then into an empty database."""
+    settings = scratch_settings
+    try:
+        await execute(settings, "CREATE EXTENSION vector")
+    except DBAPIError:
+        pytest.skip("needs the pgvector extension")
+    await migrate(settings, "head")
+    without = await backups.create_backup(settings, "manual", datetime(2027, 1, 1, tzinfo=UTC))
+    await execute(settings, EMBEDDINGS)
+    with_embeddings = await backups.create_backup(
+        settings, "manual", datetime(2027, 1, 2, tzinfo=UTC)
+    )
+    exists = "SELECT to_regclass('page_embeddings') IS NOT NULL"
+
+    await backups.restore_backup(settings, settings.backup_dir / without.name)
+    assert await execute(settings, exists) == [False]
+    await backups.restore_backup(settings, settings.backup_dir / with_embeddings.name)
+    assert await execute(settings, exists) == [True]
+    await execute(settings, "DROP SCHEMA public CASCADE", "CREATE SCHEMA public")
+    await backups.restore_backup(settings, settings.backup_dir / with_embeddings.name)
+    assert await execute(settings, exists) == [True]
+
+
+async def test_failed_restore_leaves_the_database_as_it_was(scratch_settings: Settings) -> None:
+    settings = scratch_settings
+    await migrate(settings, "head")
+    backup = await backups.create_backup(settings, "manual")
+    await execute(
+        settings,
+        "INSERT INTO groups (name, description) VALUES ('after', '')",
+        # The renamed table keeps the name of its index, so recreating "groups" fails.
+        "ALTER TABLE groups RENAME TO renamed",
+    )
+    file = settings.backup_dir / backup.name
+    with pytest.raises(backups.BackupError, match="cannot drop sequence"):
+        await backups.restore_backup(settings, file)
+    assert await execute(settings, "SELECT name FROM renamed") == ["after"]
 
 
 async def test_schedule_is_off_until_saved(db: AsyncSession) -> None:
