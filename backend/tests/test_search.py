@@ -59,7 +59,16 @@ async def test_finds_words_in_documents_of_unknown_language(
 async def test_search_uses_the_indexes(db: AsyncSession, tmp_path: Path) -> None:
     library_id = await indexed_library(db, tmp_path)
     sql, parameters = search_sql(["english", "german"])
-    await db.execute(text("SET LOCAL enable_seqscan = off"))  # the test table is tiny
+    # The planner needs a table of some size, and statistics about it, to choose an index.
+    await db.execute(
+        text(
+            "INSERT INTO pages (document_id, number, text, tsv, simple_tsv)"
+            " SELECT (SELECT min(id) FROM documents), number, 'filler',"
+            " to_tsvector('english', 'filler'), to_tsvector('simple', 'filler')"
+            " FROM generate_series(100, 5000) AS number"
+        )
+    )
+    await db.execute(text("ANALYZE pages, documents"))
     plan = "\n".join(
         await db.scalars(
             text(f"EXPLAIN {sql}"),

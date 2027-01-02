@@ -94,6 +94,7 @@ def test_healthcheck(
     if tls:
         options = cli.uvicorn_options(settings)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(options["ssl_certfile"], options["ssl_keyfile"])
         server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever)

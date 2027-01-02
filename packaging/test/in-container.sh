@@ -12,7 +12,7 @@ ok() { echo "ok: $*"; }
 as_folianto() { runuser -u folianto -- env FOLIANTO_DATABASE_URL="$DATABASE_URL" "$@"; }
 
 http_get() {
-    "$PY" -I -c 'import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())' "$1"
+    "$PY" -I -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())' "$1"
 }
 
 echo "--- Installing on $DISTRO"
