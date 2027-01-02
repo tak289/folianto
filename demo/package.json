@@ -41,7 +41,7 @@
 		"@fontsource/unifrakturcook": "^6.0.0",
 		"@fontsource/unifrakturmaguntia": "^6.0.0",
 		"@fontsource/zen-old-mincho": "^6.0.1",
-		"playwright": "^1.66.0",
+		"playwright": "^1.66.1",
 		"verovio": "^6.5.0"
 	}
 }
