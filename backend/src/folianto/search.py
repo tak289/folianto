@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from folianto import semantic
+from folianto.logs import untrusted
 from folianto.semantic import Embedder, NotConfiguredError, SemanticSearchError
 
 log = logging.getLogger(__name__)
@@ -152,7 +153,9 @@ async def search_pages(
         document_id=document_id,
         language=language,
     )
-    log.debug("search", extra={"query": query, "hits": len(hits), "libraries": library_ids})
+    log.debug(
+        "search", extra={"query": untrusted(query), "hits": len(hits), "libraries": library_ids}
+    )
     return await _with_snippets(db, query, hits)
 
 
@@ -291,5 +294,5 @@ async def find_pages(
         db, vector, library_ids, limit=POOL, document_id=document_id, language=language
     )
     hits = fuse(textual, similar)[offset : offset + limit]
-    log.debug("hybrid search", extra={"query": query, "hits": len(hits)})
+    log.debug("hybrid search", extra={"query": untrusted(query), "hits": len(hits)})
     return await _with_snippets(db, query, hits)
