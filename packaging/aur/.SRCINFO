@@ -1,6 +1,6 @@
 pkgbase = folianto-bin
 	pkgdesc = Self-hosted web library server for documents
-	pkgver = 0.13.0
+	pkgver = 0.14.0
 	pkgrel = 1
 	url = https://github.com/tak289/folianto
 	install = folianto.install
@@ -16,11 +16,11 @@ pkgbase = folianto-bin
 	optdepends = apache: web server in front of Folianto (reverse proxy, authentication)
 	provides = folianto
 	conflicts = folianto
-	noextract = folianto-0.13.0-linux-x86_64.tar.gz
+	noextract = folianto-0.14.0-linux-x86_64.tar.gz
 	options = !strip
 	options = !debug
 	backup = etc/folianto/folianto.env
-	source = https://github.com/tak289/folianto/releases/download/v0.13.0/folianto-0.13.0-linux-x86_64.tar.gz
-	sha256sums = 4eac6f57127bb75b443e07d1ee5e3ec424c228008a5bd6d9b1182d45445c095f
+	source = https://github.com/tak289/folianto/releases/download/v0.14.0/folianto-0.14.0-linux-x86_64.tar.gz
+	sha256sums = dd1fe2d5b3fb0d1ce5c94a9d2e9a85ed111e1c138541203c926c8f7c4f00672d
 
 pkgname = folianto-bin

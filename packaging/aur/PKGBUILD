@@ -5,7 +5,7 @@
 # When publishing a release: set pkgver, run updpkgsums, then makepkg --printsrcinfo > .SRCINFO.
 
 pkgname=folianto-bin
-pkgver=0.13.0
+pkgver=0.14.0
 pkgrel=1
 pkgdesc='Self-hosted web library server for documents'
 arch=('x86_64')
@@ -26,7 +26,7 @@ install=folianto.install
 options=('!strip' '!debug')
 source=("https://github.com/tak289/folianto/releases/download/v${pkgver}/folianto-${pkgver}-linux-${CARCH}.tar.gz")
 noextract=("folianto-${pkgver}-linux-${CARCH}.tar.gz")
-sha256sums=('4eac6f57127bb75b443e07d1ee5e3ec424c228008a5bd6d9b1182d45445c095f')
+sha256sums=('dd1fe2d5b3fb0d1ce5c94a9d2e9a85ed111e1c138541203c926c8f7c4f00672d')
 
 package() {
   bsdtar -xf "folianto-${pkgver}-linux-${CARCH}.tar.gz" -C "${pkgdir}" --no-same-owner
