@@ -285,7 +285,7 @@ async def run(args: list[str], env: dict[str, str], *, all_errors: bool = False)
     except asyncio.CancelledError:  # the worker is stopping
         with contextlib.suppress(ProcessLookupError):
             process.kill()
-        await process.wait()
+        await process.communicate()  # wait() can block while there is unread output
         raise
     if process.returncode != 0:
         message = _message(args[0], process.returncode, stderr)
@@ -490,7 +490,11 @@ async def _pipe(
             await writer.stdin.drain()
     except (BrokenPipeError, ConnectionResetError):  # the target gave up; it says why below
         stopped = True
-        reader.kill()
+        with contextlib.suppress(ProcessLookupError):
+            reader.kill()
+        # Before Python 3.13, wait() blocks as long as there is unread output.
+        while await reader.stdout.read(COPY_BYTES):
+            pass
     complete = await reader.wait() == 0 and not stopped
     with contextlib.suppress(BrokenPipeError, ConnectionResetError):
         if complete:
