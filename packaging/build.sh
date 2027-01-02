@@ -83,7 +83,7 @@ cp "$(readlink -f "$PY")" "$BUILD/interpreter"
 find "$APP/python" -type f \( -name '*.so' -o -name '*.so.*' -o -path '*/bin/python3.*' \) \
     -exec strip --strip-all --remove-section=.comment --remove-section=.gnu_debuglink {} +
 # The interpreter is optimized after linking, and some versions of strip (binutils 2.42) damage it.
-if ! "$PY" -I -c '' 2>/dev/null; then
+if ! "$PY" -I -B -c '' 2>/dev/null; then
     step "strip damages the Python interpreter, so it keeps its symbols"
     install -m 0755 "$BUILD/interpreter" "$(readlink -f "$PY")"
 fi

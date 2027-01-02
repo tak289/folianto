@@ -492,7 +492,7 @@ async def _pipe(
         stopped = True
         with contextlib.suppress(ProcessLookupError):
             reader.kill()
-        # Before Python 3.13, wait() blocks as long as there is unread output.
+        # In some Python versions (3.12, 3.14.4), wait() blocks as long as there is unread output.
         while await reader.stdout.read(COPY_BYTES):
             pass
     complete = await reader.wait() == 0 and not stopped
