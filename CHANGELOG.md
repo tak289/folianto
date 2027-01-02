@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. It is written b
 [Conventional Commits](https://www.conventionalcommits.org/) on `main` when a release is
 prepared, and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1](https://github.com/tak289/folianto/compare/v0.14.0...v0.14.1) (2027-01-02)
+
+
+### Build and Packaging
+
+* **packaging:** update the AUR package to 0.14.0 ([8e487f7](https://github.com/tak289/folianto/commit/8e487f7bdaaf0c3324c858445f6b8fea0f5dd4ae))
+
 ## [0.14.0](https://github.com/tak289/folianto/compare/v0.13.0...v0.14.0) (2027-01-02)
 
 
